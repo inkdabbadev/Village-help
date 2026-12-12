@@ -1,0 +1,15 @@
+project_id = "village-crew"
+
+[api]
+enabled = true
+
+[db]
+major_version = 17
+
+[auth]
+enabled = true
+enable_signup = false
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
