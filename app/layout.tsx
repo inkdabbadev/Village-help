@@ -12,12 +12,14 @@ import './letter.css';
 import './journey.css';
 import './passport.css';
 import './hq.css';
+import './poster.css';
 import {Masthead,Footer} from '@/components/brand';
 
 export const metadata:Metadata={
  title:'The Great Bhuvi Move',
  description:'It takes a village to move a Bhuvi. A personal invitation to help me pack up one home and start another.'
 };
+// Browser extensions such as ColorZilla add attributes to the body before React loads.
 export default function RootLayout({children}:{children:React.ReactNode}){
- return <html lang="en-IN" data-scroll-behavior="smooth"><body><Masthead/>{children}<Footer/></body></html>;
+ return <html lang="en-IN" data-scroll-behavior="smooth"><body suppressHydrationWarning><Masthead/>{children}<Footer/></body></html>;
 }

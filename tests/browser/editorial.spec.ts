@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {dayLabel,dayPart,timeLabel} from '../../lib/domain';
 import {randomUUID} from 'node:crypto';
+import {enterHome} from './enter-home';
 
 test('mobile booking recovers from a real conflict and keeps note consent separate',async({page,request},info)=>{
  test.skip(info.project.name!=='mobile','Run the conflict once.');
@@ -10,7 +11,7 @@ test('mobile booking recovers from a real conflict and keeps note consent separa
   const block=await request.post('/api/hq',{data:{action:'block',start:time,location:'a',capacity:1,open:true}});
   expect(block.ok()).toBeTruthy();
  }
- await page.goto('/');
+ await enterHome(page);
  await page.getByRole('button',{name:/Senior Box Engineer/}).click();
  await page.getByRole('button',{name:'Find my crew timings'}).click();
  await page.getByRole('button',{name:dayLabel(start,true),exact:true}).click();
@@ -50,6 +51,6 @@ test('mobile booking recovers from a real conflict and keeps note consent separa
  await page.goto('/hq/guestbook');
  await page.getByRole('button',{name:'Publish on wall'}).click();
  await expect(page.getByRole('status')).toContainText('Note published.');
- await page.goto('/');
+ await enterHome(page);
  await expect(page.getByText('Save me a spot for the first cup of chai.')).toBeVisible();
 });

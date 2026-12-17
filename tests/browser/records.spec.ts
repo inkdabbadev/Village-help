@@ -1,4 +1,5 @@
 import {expect,test,type APIRequestContext} from '@playwright/test';
+import {enterHome} from './enter-home';
 
 const join=(request:APIRequestContext,name:string,phone:string,again=false)=>request.post('/api/register',{data:{
  id:crypto.randomUUID(),again,bookings:[{mission:'04-remote',start:null,end:null}],
@@ -9,7 +10,7 @@ test('a double sign-up is caught, and HQ can find and permanently delete it',asy
  const mobile=info.project.name==='mobile',name=mobile?'Nila Rao':'Ishaan Bose',phone=mobile?'+91 98450 33441':'+91 98450 33442';
  const first=await join(request,name,phone);expect(first.ok()).toBeTruthy();
 
- await page.goto('/');
+ await enterHome(page);
  await page.getByRole('button',{name:/Mission Control Operator/}).click();
  await page.getByRole('button',{name:'Find my crew timings'}).click();
  await page.getByRole('button',{name:'Count me in'}).click();

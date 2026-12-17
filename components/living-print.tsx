@@ -9,12 +9,15 @@ const vertex=`attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-
 // moving-day-map.png to tell the figures apart (red, green, blue = left to right).
 const fragment=`precision highp float;
 varying vec2 uv;
-uniform sampler2D art,map;
+uniform sampler2D art,map,halves;
+uniform float side;
 uniform vec2 pointer,lens;
 uniform float time,walk,press,lensPower,drift;
 const vec3 paper=vec3(.976,.875,.718);
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+// The right half is a cut-out, so anything missing from it is bare paper.
+vec3 ink(vec2 p){vec4 c=texture2D(art,p);return 1.-mix(paper,c.rgb,c.a)/paper;}
 float box(vec2 p,vec2 a,vec2 b,float s){vec2 q=smoothstep(a-s,a+s,p)*(1.-smoothstep(b-s,b+s,p));return q.x*q.y;}
 vec2 warp(vec2 p){
  vec3 m=texture2D(map,p).rgb;
@@ -57,9 +60,9 @@ void main(){
  float near=lensPower*(1.-smoothstep(.0,.2,length((uv-lens)*vec2(1.3333,1.))));
  float a=1.-smoothstep(.2,1.9,press);
  vec2 off=vec2(.011,-.006)*(a+near*.75)+vec2(.006,.002)*drift;
- vec3 inkR=1.-texture2D(art,p+off).rgb/paper;
- vec3 inkG=1.-texture2D(art,p-off*.8).rgb/paper;
- vec3 inkB=1.-texture2D(art,p+off.yx*.6).rgb/paper;
+ vec3 inkR=ink(p+off);
+ vec3 inkG=ink(p-off*.8);
+ vec3 inkB=ink(p+off.yx*.6);
  vec3 color=paper*vec3(1.-inkR.r*plate(uv,.85,.26),1.-inkG.g*plate(uv,.42,1.3),1.-inkB.b*plate(uv,0.,0.));
  vec2 edge=smoothstep(vec2(0.),vec2(.012,.02),uv)*smoothstep(vec2(0.),vec2(.012,.03),1.-uv);
  // Feather bare paper into the page, but never fade anything that carries ink.
@@ -67,10 +70,13 @@ void main(){
  vec3 bare=abs(paper-color);
  float ink=smoothstep(.07,.2,max(bare.r,max(bare.g,bare.b)));
  float alpha=edge.x*edge.y*mix(wide.x*wide.y,1.,ink);
+ // On wide screens the main print keeps only the truck side.
+ alpha*=texture2D(art,p).a*mix(1.,texture2D(halves,p).r,side);
  gl_FragColor=vec4(color*alpha,alpha);
 }`;
 
-export function LivingPrint({paused}:{paused:boolean}){
+// Wide screens stand the two halves of the print either side of the sign. The twin carries the right half.
+export function LivingPrint({paused,twin=false}:{paused:boolean;twin?:boolean}){
  const frame=useRef<HTMLDivElement>(null);
  const canvas=useRef<HTMLCanvasElement>(null);
  const image=useRef<HTMLImageElement>(null);
@@ -83,8 +89,15 @@ export function LivingPrint({paused}:{paused:boolean}){
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const gl=surface.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false});
   if(!gl)return;
+  // Matches the wide layout in poster.css.
+  const parted=window.matchMedia('(min-width:1000px) and (min-aspect-ratio:11/10)');
   let request=0,visible=true,stopped=false;
   const cleanup:(()=>void)[]=[];
+
+  // Listen from the start: the context can go while the pictures are still loading.
+  const lost=()=>{stopped=true;setLive(false);};
+  surface.addEventListener('webglcontextlost',lost);
+  cleanup.push(()=>surface.removeEventListener('webglcontextlost',lost));
 
   const compile=(type:number,code:string)=>{const shader=gl.createShader(type)!;gl.shaderSource(shader,code);gl.compileShader(shader);return shader;};
   const program=gl.createProgram()!;
@@ -98,12 +111,12 @@ export function LivingPrint({paused}:{paused:boolean}){
   const p=gl.getAttribLocation(program,'p');
   gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,2,gl.FLOAT,false,0,0);
   const uniform=(name:string)=>gl.getUniformLocation(program,name);
-  const at={pointer:uniform('pointer'),lens:uniform('lens'),time:uniform('time'),walk:uniform('walk'),press:uniform('press'),lensPower:uniform('lensPower'),drift:uniform('drift')};
+  const at={pointer:uniform('pointer'),lens:uniform('lens'),time:uniform('time'),walk:uniform('walk'),press:uniform('press'),lensPower:uniform('lensPower'),drift:uniform('drift'),side:uniform('side')};
 
   const texture=(unit:number,picture:HTMLImageElement)=>{
    gl.activeTexture(gl.TEXTURE0+unit);
    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,picture);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture);
    for(const [key,value] of [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,key,value);
   };
 
@@ -131,6 +144,7 @@ export function LivingPrint({paused}:{paused:boolean}){
    gl.uniform2f(at.pointer,pointer.x,pointer.y);gl.uniform2f(at.lens,pointer.lx,pointer.ly);
    gl.uniform1f(at.time,time);gl.uniform1f(at.walk,walk);gl.uniform1f(at.press,press);
    gl.uniform1f(at.lensPower,pointer.power);gl.uniform1f(at.drift,held.current?0:hurry);
+   gl.uniform1f(at.side,!twin&&parted.matches?1:0);
    gl.drawArrays(gl.TRIANGLES,0,3);
    if(visible&&!stopped)request=requestAnimationFrame(draw);
   };
@@ -142,27 +156,26 @@ export function LivingPrint({paused}:{paused:boolean}){
 
   const start=async()=>{
    const map=new window.Image();map.src='/moving-day-map.png';
-   await Promise.all([source.decode(),map.decode()]);
+   const halves=new window.Image();halves.src='/moving-day-halves.png';
+   await Promise.all([source.decode(),map.decode(),halves.decode()]);
    if(stopped)return;
-   texture(0,source);texture(1,map);
-   gl.uniform1i(uniform('art'),0);gl.uniform1i(uniform('map'),1);
+   texture(0,source);texture(1,map);texture(2,halves);
+   gl.uniform1i(uniform('art'),0);gl.uniform1i(uniform('map'),1);gl.uniform1i(uniform('halves'),2);
    resize();
    const size=new ResizeObserver(resize);size.observe(host);
    const seen=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;last=0;if(visible&&!request)request=requestAnimationFrame(draw);});
    seen.observe(host);
    window.addEventListener('pointermove',move,{passive:true});
    window.addEventListener('scroll',onScroll,{passive:true});
-   const lost=(event:Event)=>{event.preventDefault();stopped=true;setLive(false);};
-   surface.addEventListener('webglcontextlost',lost);
-   cleanup.push(()=>{size.disconnect();seen.disconnect();window.removeEventListener('pointermove',move);window.removeEventListener('scroll',onScroll);surface.removeEventListener('webglcontextlost',lost);});
-   setLive(true);
+   cleanup.push(()=>{size.disconnect();seen.disconnect();window.removeEventListener('pointermove',move);window.removeEventListener('scroll',onScroll);});
+   if(!gl.isContextLost())setLive(true);
   };
   void start().catch(()=>{/* The original image stays on the page. */});
   return()=>{stopped=true;cancelAnimationFrame(request);cleanup.forEach(run=>run());};
- },[]);
+ },[twin]);
 
- return <div className="living-print" ref={frame} data-live={live}>
-  <Image ref={image} priority src="/moving-day.webp" width={1280} height={960} sizes="(max-width: 860px) 100vw, 66vw" alt="Friends carrying boxes, a lamp and a plant beside a little moving truck."/>
+ return <div className={twin?'living-print-twin':'living-print'} ref={frame} data-live={live}>
+  <Image ref={image} priority src={twin?'/moving-day-poster-right.webp':'/moving-day-poster.webp'} width={1280} height={960} sizes="(max-width: 860px) 100vw, 60vw" alt={twin?'':'Friends carrying boxes, a lamp and a plant beside a little moving truck.'}/>
   <canvas ref={canvas} aria-hidden="true"/>
  </div>;
 }

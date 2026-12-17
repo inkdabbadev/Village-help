@@ -2,6 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import jsQR from 'jsqr';
 import {dayLabel,dayPart} from '../../lib/domain';
+import {enterHome} from './enter-home';
 
 async function chooseCrew(page:Page,role:RegExp,place?:string){
  await page.getByRole('button',{name:role}).click();
@@ -20,7 +21,7 @@ test('mobile-first reservation, private PNG, story PNG, calendar and QR desk',as
  await request.get('/api/catalogue');
  const capacity=await request.post('/api/hq',{data:{action:'block',start:start.toISOString(),location,capacity:8,open:true}});
  expect(capacity.ok()).toBeTruthy();
- await page.goto('/');
+ await enterHome(page);
  await expect(page.getByRole('heading',{level:1})).toHaveText(/It takes a village to move a Bhuvi/i);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(await page.evaluate(()=>innerWidth));
  await expect(page.getByText('“Machi, you just have to ask.”')).toBeAttached();
@@ -90,7 +91,7 @@ test('mobile-first reservation, private PNG, story PNG, calendar and QR desk',as
 test('uploading and deleting a portrait updates the private pass',async({page,request},info)=>{
  test.skip(info.project.name!=='mobile','Run the upload path once.');
  const portrait=await sharp({create:{width:420,height:520,channels:3,background:'#5943b4'}}).jpeg().toBuffer();
- await page.goto('/');
+ await enterHome(page);
  await chooseCrew(page,/Mission Control Operator/);
  await page.getByRole('button',{name:'Count me in'}).click();
  await page.getByLabel('Display name').fill('Portrait Volunteer');
@@ -130,7 +131,7 @@ test('photo capture releases the camera and a failed photo upload leaves the boo
   }}});
  });
  await page.route('**/api/manage',route=>route.fulfill({status:503,body:'{}'}));
- await page.goto('/');
+ await enterHome(page);
  await chooseCrew(page,/Mission Control Operator/);
  await page.getByRole('button',{name:'Count me in'}).click();
  await page.getByLabel('Display name').fill('Someone at Mission Control');

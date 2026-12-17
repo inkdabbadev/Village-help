@@ -1,5 +1,6 @@
 import {expect,test,type APIRequestContext,type Page} from '@playwright/test';
 import sharp from 'sharp';
+import {enterHome} from './enter-home';
 
 /* Walks every control a person can press, on the public site, the passport and Moving HQ. */
 test.describe.configure({timeout:150_000});
@@ -20,7 +21,7 @@ async function join(request:APIRequestContext,name:string,phone:string,bookings:
 }
 
 test('every choice on the invitation responds',async({page})=>{
- await page.goto('/');
+ await enterHome(page);
  const motion=page.locator('.motion-toggle');
  await motion.click();await expect(page.locator('.village-home')).toHaveAttribute('data-motion','paused');
  await motion.click();await expect(page.locator('.village-home')).toHaveAttribute('data-motion','playing');
@@ -67,7 +68,7 @@ test('every choice on the invitation responds',async({page})=>{
 
 test('every booking choice works, from place and date to portrait',async({page},info)=>{
  const mobile=info.project.name==='mobile';
- await page.goto('/');
+ await enterHome(page);
  await page.locator('.identity-ticket').first().click();
  await page.getByRole('button',{name:'Find my crew timings'}).click();
 

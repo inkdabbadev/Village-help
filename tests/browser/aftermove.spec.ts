@@ -1,9 +1,10 @@
 import {expect,test} from '@playwright/test';
 import sharp from 'sharp';
 import jsQR from 'jsqr';
+import {enterHome} from './enter-home';
 
 test('verified remote contributions unlock a permanent, server-signed Aftermove ticket',async({page,request},info)=>{
- await page.goto('/');
+ await enterHome(page);
  await page.getByRole('button',{name:/Mission Control Operator/}).click();
  await page.getByRole('button',{name:'Find my crew timings'}).click();
  await page.getByRole('button',{name:'Count me in'}).click();

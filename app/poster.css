@@ -1,0 +1,136 @@
+/* The homepage as a hand-painted truck poster: signboard lettering, a framed sheet and bright enamel. */
+@font-face{font-family:'Poster Display';src:url('/fonts/poster-display.woff2') format('woff2');font-display:swap}
+@font-face{font-family:'Poster Italic';src:url('/fonts/poster-italic.woff2') format('woff2');font-display:swap}
+@font-face{font-family:'Poster Roman';src:url('/fonts/poster-roman.woff2') format('woff2');font-display:swap}
+:is(.village-home,.booking-journey),body:has(.village-home,.booking-journey){
+ --show:'Poster Display',Georgia,serif;--sign:'Poster Italic',Georgia,serif;
+ --navy:#1f6a96;--deep:#174f73;--brick:#c4281c;--kraft:#f2b93b;--sun:#f8c22c;--leaf:#2f8a43;--sky:#78b5d3;
+ font-variant-ligatures:no-common-ligatures;
+}
+.sign-cloud{display:none}
+.word-the{display:inline}
+
+/* Signboard masthead */
+body:has(.village-home){--cloud:clamp(128px,39vw,max(310px,20vw));--mast:calc(var(--cloud)*.453);--frame:clamp(58px,7vw,92px);position:relative}
+body:has(.village-home)>.masthead{position:absolute;inset:0 0 auto;padding:clamp(6px,1vw,10px) 0 0;z-index:5}
+body:has(.village-home)>.masthead .mast-inner{position:relative;display:block;width:min(max(960px,62vw),calc(100% - clamp(20px,9vw - 8px,var(--frame)*.9)));height:var(--mast)}
+body:has(.village-home)>.masthead .wordmark{position:absolute;z-index:1;left:50%;top:0;translate:-50%;width:var(--cloud);height:var(--mast);display:flex;flex-direction:column;align-items:center;justify-content:end;gap:calc(var(--cloud)*.008);padding-bottom:calc(var(--cloud)*.088);font:400 max(1rem,calc(var(--cloud)*.114))/.92 var(--show);text-align:center;white-space:nowrap;transition:transform .4s var(--spring)}
+body:has(.village-home)>.masthead .wordmark:hover{transform:rotate(-1.5deg) scale(1.03)}
+body:has(.village-home)>.masthead .wordmark>span:last-child{max-width:none}
+body:has(.village-home)>.masthead .word-the{display:block;font-size:max(1rem,.82em)}
+body:has(.village-home)>.masthead .wordmark .red{color:inherit}
+body:has(.village-home)>.masthead .brand-icon{width:calc(var(--cloud)*.108);height:calc(var(--cloud)*.108);border-radius:24%;transform:none}
+body:has(.village-home)>.masthead .brand-icon svg{width:68%;height:68%}
+.sign-cloud{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+body:has(.village-home) .sign-cloud{display:block}
+body:has(.village-home)>.masthead nav{position:absolute;inset:auto 0 7%;height:46%;display:flex;justify-content:space-between;gap:0;border:2px solid var(--ink);border-radius:999px;background:var(--linen),var(--cream);box-shadow:inset 0 0 0 3px var(--sun),inset 0 0 0 6px var(--brick);font:400 clamp(1rem,2.2vw,1.35rem)/1 var(--sign);white-space:nowrap}
+body:has(.village-home)>.masthead nav a:not(.nav-hq){display:grid;place-items:center;width:calc((100% - var(--cloud))/2);min-height:100%;padding:0 0 2px;background:none;border-radius:999px;transition:color .2s}
+body:has(.village-home)>.masthead nav a:hover{color:var(--brick)}
+body:has(.village-home)>.masthead nav .nav-hq{display:none}
+
+/* The sheet */
+.invitation{--aw:min(880px,calc(100vw - var(--frame)*.8));--w:min(var(--aw),740px);position:relative;isolation:isolate;display:flex;flex-direction:column;min-height:max(100svh,640px);padding:calc(var(--mast) + clamp(22px,3.4svh,46px)) calc(var(--frame)*.36) calc(var(--frame)*.25);overflow:clip;background:var(--page)}
+.invitation:after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:var(--linen);opacity:.5}
+.poster-frame{position:absolute;inset:0;z-index:2;pointer-events:none;border:0 solid transparent;border-image:url('/poster-frame.svg') 100/var(--frame) stretch}
+.invitation-copy{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;width:var(--w);margin:auto}
+.village-home .poster-title{width:100%;max-width:none;line-height:0;font-size:1rem}
+.poster-title svg{display:block;width:100%;height:auto}
+.poster-title>.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.poster-title text{font:400 121px var(--show)}
+.sign-edge,.sign-board{stroke-linejoin:round}
+path.sign-edge{fill:var(--sun);stroke:var(--sun);stroke-width:32}
+g.sign-edge{fill:var(--sun);stroke:var(--sun);stroke-width:84}
+path.sign-board{fill:var(--brick)}
+g.sign-board{fill:var(--brick);stroke:var(--brick);stroke-width:52}
+.sign-depth{fill:#7f130d;stroke:#7f130d;stroke-width:3}
+.sign-face{fill:#fff0d2}
+.sign-fronds{fill:var(--leaf);stroke:#1d5f2d;stroke-width:2.5;stroke-linejoin:round;transform-box:fill-box;transform-origin:100% 70%}
+.sign-fronds .frond-shine{fill:none;stroke:#8fc46c;stroke-width:3;stroke-linecap:round}
+.sign-flower{width:1.65em;height:1.65em;fill:var(--brick)}
+.sign-flower circle{fill:var(--sun);stroke:var(--brick)}
+.poster-ribbon{position:relative;display:flex;align-items:center;justify-content:space-between;gap:.4em;width:80%;min-width:min(100%,350px);height:clamp(54px,calc(var(--w)*.115),78px);margin-top:-6px;padding:0 clamp(22px,5.5%,44px) 2px;border:0 solid transparent;border-image:url('/poster-ribbon.svg') 0 60 fill/0 clamp(30px,5vw,46px) stretch;font:400 clamp(1rem,2.9vw,1.5rem)/1.1 var(--sign);white-space:nowrap}
+.poster-ribbon>span{flex:1;text-align:center}
+.invitation-copy .poster-date{display:grid;place-items:center;height:clamp(46px,7vw,58px);margin-top:clamp(8px,1.6svh,16px);padding:0 44px 1px;border:0 solid transparent;border-image:url('/poster-date.svg') 0 60 fill/0 34px stretch;color:#8f1a11;font:400 clamp(1.1rem,2.6vw,1.45rem)/1 'Poster Roman',Georgia,serif;text-transform:uppercase;letter-spacing:.01em;white-space:nowrap}
+.invitation-actions{display:flex;justify-content:center;gap:clamp(10px,2.4vw,24px);width:100%;margin-top:clamp(14px,2.2svh,24px);padding-bottom:10px}
+.village-home .button{border-color:var(--ink);font-family:var(--sign);font-weight:400;font-synthesis:none;box-shadow:0 6px 0 -1px var(--sun),0 7px 0 1px var(--ink)}
+.village-home .button:hover:not(:disabled){box-shadow:0 9px 0 -1px var(--sun),0 10px 0 1px var(--ink)}
+.village-home .button:active:not(:disabled){transform:translateY(5px);box-shadow:0 1px 0 -1px var(--sun),0 2px 0 1px var(--ink)}
+.village-home .button.red-button{border-color:var(--ink)}
+.village-home .button.outline{background:var(--linen),var(--cream);color:var(--ink)}
+.village-home .button.outline:hover:not(:disabled){background:var(--linen),var(--ink);color:var(--cream)}
+.village-home .invitation-actions .button{flex:0 1 270px;min-height:clamp(56px,8vw,66px);padding:8px clamp(10px,2vw,24px) 10px;gap:clamp(8px,1.4vw,14px);font-size:clamp(1.06rem,2.6vw,1.4rem);white-space:nowrap}
+
+/* On a tall screen the whole crew walks along the bottom of the sheet. The frame cuts them off at the knee. */
+.poster-art{position:relative;z-index:0;flex:1 0 auto;width:var(--aw);min-height:calc(var(--aw)*.54);max-height:calc(var(--aw)*.73);margin:clamp(6px,1.4svh,20px) auto 0}
+:is(.living-print,.living-print-twin){position:absolute;left:0;top:0;width:100%;aspect-ratio:4/3}
+:is(.living-print,.living-print-twin) :is(img,canvas){position:absolute;inset:0;width:100%;height:100%;display:block}
+:is(.living-print,.living-print-twin) canvas{opacity:0}
+:is(.living-print,.living-print-twin) img{animation:ink-dries .6s 1.1s both}
+:is(.living-print,.living-print-twin)[data-live=true] canvas{opacity:1}
+:is(.living-print,.living-print-twin)[data-live=true] img{animation:none;opacity:0}
+@keyframes ink-dries{from{opacity:0}}
+.living-print-twin{display:none}
+.motion-toggle{position:absolute;z-index:4;right:calc(var(--frame)*.42);top:calc(var(--mast) + 14px);display:grid;place-items:center;width:48px;height:48px;border:2px solid var(--ink);background:var(--linen),var(--cream);transition:transform .35s var(--spring),background .2s,color .2s}
+.motion-toggle:hover{background:var(--linen),var(--ink);color:var(--cream);transform:scale(1.08)}
+
+/* On a wide one the print parts between the figures, and the crew stands either side of the sign.
+   The still image is cut here. The moving one is cut by moving-day-halves.png, along the same line.
+   The right half is its own cut-out, with the shoe that was hidden behind the sandal painted in. */
+@media(min-width:1000px) and (min-aspect-ratio:11/10){
+ .invitation{--w:min(46vw,76svh);--art:min(49vw,98svh)}
+ .invitation-copy{margin-block:auto;padding-bottom:max(72px,7svh)}
+ .poster-ribbon{width:74%;min-width:0;font-size:clamp(1rem,min(1.6vw,2.6svh),1.9rem)}
+ .village-home .invitation-actions .button{flex-basis:min(310px,16.4vw);padding-inline:8px;font-size:clamp(1rem,min(1.5vw,2.6svh),1.8rem)}
+ .poster-art{position:absolute;inset:0;width:auto;min-height:0;max-height:none;margin:0}
+ :is(.living-print,.living-print-twin){display:block;width:var(--art);top:auto;bottom:calc(var(--frame)*.36 - var(--art)*.026)}
+ .living-print{left:calc(var(--frame)*.5)}
+ .living-print img{clip-path:polygon(0 0,44.6% 0%,44.6% 30.7%,46.3% 31.6%,46.1% 37.8%,46.8% 40.8%,47.3% 47.4%,47% 55.7%,46.6% 60.4%,46.6% 62.5%,48% 66.7%,46.6% 70.8%,46.3% 74.2%,44.1% 79.9%,43% 82.5%,43.4% 84.9%,43.4% 86%,42.2% 86.9%,42.6% 88.6%,43.9% 89.2%,46.1% 88.9%,47.1% 90%,45.9% 91.7%,46.1% 93.3%,48.4% 93.5%,48.4% 100%,0 100%)}
+ .living-print-twin{left:auto;right:calc(var(--frame)*.5)}
+ .motion-toggle{right:auto;left:50%;margin-left:-24px;top:auto;bottom:calc(var(--frame)*.42)}
+}
+
+@media(max-width:420px){
+ .village-home .invitation-actions .button svg{width:20px;height:20px}
+}
+@media(max-width:375px){
+ .poster-ribbon{justify-content:center}
+ .poster-ribbon .sign-flower,.village-home .invitation-actions .button svg{display:none}
+}
+
+@media(prefers-reduced-motion:no-preference){
+ .poster-title svg{animation:sign-up .8s var(--glide) both}
+ .sign-face text{animation:paint .5s calc(var(--i)*.1s + .25s) var(--glide) both}
+ .sign-fronds{animation:unfurl .9s .35s var(--spring) both}
+ .poster-ribbon,.poster-date,.invitation-actions{animation:arrive .7s .5s var(--glide) both}
+}
+@keyframes sign-up{from{opacity:0;transform:scale(.9)}}
+@keyframes paint{from{opacity:0}}
+@keyframes unfurl{from{transform:scale(.2) rotate(30deg)}}
+@keyframes arrive{from{opacity:0;transform:translateY(26px)}}
+
+/* The same enamel carries on down the page */
+.village-home .packing-tape{rotate:none;scale:none;background:var(--linen),var(--sky);color:var(--ink);border-block:3px solid var(--ink);box-shadow:none}
+.village-home .atlas-world{border:3px solid var(--ink)}
+.village-home .road{stroke:var(--navy)}
+.village-home .road-trail{stroke:var(--sun)}
+.village-home .identity-ticket{border:3px solid var(--ink)}
+.village-home :is(.atlas-detail,.destination){border:3px solid var(--ink)}
+.village-home .letter-band{background:var(--linen),radial-gradient(ellipse 75% 60% at 34% 24%,#3d8db9 0,transparent 72%),var(--deep)}
+.village-home :is(.envelope-action,.crew-paths button,.remote-route .button){font-family:var(--sign);font-weight:400}
+
+/* The letter comes first: one envelope, nothing else on the page. */
+#top:focus{outline:none}
+body:has(.letter-welcome)>:is(.masthead,.foot){display:none}
+.letter-welcome .letter-band{min-height:100svh}
+.letter-welcome .letter-desk{height:max(100svh,560px);padding-block:clamp(48px,8svh,90px) clamp(40px,6svh,70px)}
+.letter-welcome .poster-frame{z-index:1}
+.letter-welcome .letter-call{max-width:calc(100vw - var(--frame)*1.4);text-shadow:0 .05em 0 #0c2c42}
+.letter-welcome :focus-visible{outline-color:var(--sun)}
+.letter-welcome .letter-sheet:focus-visible{outline:none}
+/* Keep the way in on the same screen as the letter. */
+@media(min-width:861px){
+ .letter-welcome .letter-reveal{padding-block:34px 40px;gap:20px}
+ .letter-welcome .letter-sheet{--hand:clamp(1.3rem,min(2vw,3.05svh),2rem);padding-block:clamp(26px,4.4svh,56px) clamp(22px,3.6svh,44px)}
+}
+/* Nothing scrolls until the letter is open. A very short window still can, so the button stays in reach. */
+@media(min-height:560px){html:has(.letter-welcome .letter-band:not([data-phase=open])){overflow:hidden}}

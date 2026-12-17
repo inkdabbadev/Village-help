@@ -10,6 +10,7 @@ import {MovingMap} from './moving-map';
 import {Letter} from './letter';
 import {DestinationArt} from './destination-art';
 import {LivingPrint} from './living-print';
+import {Flower,PosterTitle} from './poster';
 import {PackedBoxes} from './packed-boxes';
 import {leanCards} from './lean';
 
@@ -17,6 +18,9 @@ const icons:Record<string,LucideIcon>={box:Package,zap:Zap,plant:Sprout,heart:He
 // Give the seeded roles their own picture. Anything added later uses its catalogue icon.
 const portraits:Record<string,LucideIcon>={'02-cables':Cable,'04-remote':Headset,'05-kitchen':CookingPot,'06-wardrobe':Shirt,'07-logistics':Truck,'08-fuel':Coffee};
 const tape=['This way up','Handle with chai','Contains seventeen cables','Fragile, like my back','Many hands, light boxes'];
+
+// The letter greets each fresh visit once. Coming back from a crew pass goes straight to the homepage.
+let welcomed=false;
 
 export function Home({initial,initialStory,referral}:{initial:Catalogue|null;initialStory:VillageStory|null;referral?:string}){
  const [catalogue,setCatalogue]=useState(initial);
@@ -26,9 +30,11 @@ export function Home({initial,initialStory,referral}:{initial:Catalogue|null;ini
  const [selected,setSelected]=useState('');
  const [inFlow,setInFlow]=useState(false);
  const [checking,setChecking]=useState(false);
+ const [welcome,setWelcome]=useState(!welcomed);
  const [letterOpen,setLetterOpen]=useState(false);
  const [paused,setPaused]=useState(false);
  const [path,setPath]=useState<'all'|'there'|'remote'>('all');
+ const page=useRef<HTMLElement>(null);
  const heading=useRef<HTMLHeadingElement>(null);
  const missions=catalogue?.missions||[],locations=catalogue?.locations||[];
  const filtered=missions.filter(m=>(!location||m.location_id===location)&&(path==='all'||Boolean(locations.find(l=>l.id===m.location_id)?.remote)===(path==='remote')));
@@ -64,6 +70,13 @@ export function Home({initial,initialStory,referral}:{initial:Catalogue|null;ini
   document.startViewTransition(change);
  }
  const startFlow=()=>scene(()=>{setLetterOpen(false);setInFlow(true);});
+ function enterHome(){
+  welcomed=true;
+  // An old #letter or #missions in the address would otherwise pull the homepage down to that part.
+  if(window.location.hash)window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
+  scene(()=>{setWelcome(false);setLetterOpen(false);});
+  setTimeout(()=>page.current?.focus({preventScroll:true}),60);
+ }
  async function retry(){
   setChecking(true);
   try{const response=await fetch('/api/catalogue',{cache:'no-store'});if(response.ok)setCatalogue(await response.json());}
@@ -75,17 +88,21 @@ export function Home({initial,initialStory,referral}:{initial:Catalogue|null;ini
   setTimeout(()=>heading.current?.focus(),60);
  }}/>;
 
- return <main className="village-home" id="top" data-motion={paused?'paused':'playing'}>
+ if(welcome)return <main className="village-home letter-welcome"><Letter open={letterOpen} onToggle={()=>setLetterOpen(true)} onEnter={enterHome}/></main>;
+
+ return <main className="village-home" id="top" tabIndex={-1} ref={page} data-motion={paused?'paused':'playing'}>
   <section className="invitation" id="invitation" aria-labelledby="invitation-title">
    <div className="invitation-copy">
-    <h1 id="invitation-title">{['It takes a village','to move','a Bhuvi.'].map((line,index)=><span className="rise-line" key={line}><span style={{'--i':index} as React.CSSProperties}>{line}</span>{' '}</span>)}</h1>
-    <p className="invitation-intro">A new home. A little help. You?{dateLabel&&<strong>{dateLabel}</strong>}</p>
+    <PosterTitle/>
+    <p className="poster-ribbon"><Flower/><span>A new home. A little help. You?</span><Flower/></p>
+    {dateLabel&&<p className="poster-date">{dateLabel}</p>}
     <div className="invitation-actions">
-     <a className="button red-button" href="#missions"><Ticket size={21}/> Count me in</a>
-     <a className="button outline" href="#letter" onClick={()=>setLetterOpen(true)}><Mail size={20}/> Read my letter</a>
+     <a className="button red-button" href="#missions"><Ticket size={24}/> Count me in</a>
+     <a className="button" href="#letter" onClick={()=>setLetterOpen(true)}><Mail size={24}/> Read my letter</a>
     </div>
    </div>
-   <LivingPrint paused={paused}/>
+   <div className="poster-art"><LivingPrint paused={paused}/><LivingPrint paused={paused} twin/></div>
+   <span className="poster-frame" aria-hidden="true"/>
    <button type="button" className="motion-toggle" aria-pressed={paused} aria-label={paused?'Play the page animations':'Pause the page animations'} onClick={()=>setPaused(!paused)}>{paused?<Play size={20} fill="currentColor"/>:<Pause size={20} fill="currentColor"/>}</button>
   </section>
   <div className="packing-tape" aria-hidden="true"><div className="tape-run">{[0,1].map(copy=><span key={copy}>{tape.map(words=><span key={words}>{words}<Package size={30} strokeWidth={2.2}/></span>)}</span>)}</div></div>
@@ -159,7 +176,7 @@ function campaignDate(days:string[]){
  if(first.slice(0,7)===last.slice(0,7)){
   const date=new Date(last+'T12:00:00Z');
   const month=new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'}).format(date);
-  return Number(first.slice(-2))+'–'+Number(last.slice(-2))+' '+month;
+  return Number(first.slice(-2))+' – '+Number(last.slice(-2))+' '+month;
  }
  return dayLabel(first)+' – '+dayLabel(last);
 }

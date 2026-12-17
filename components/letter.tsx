@@ -1,6 +1,6 @@
 'use client';
 
-import {Heart, Mail, RotateCcw} from 'lucide-react';
+import {Heart, House, Mail, RotateCcw} from 'lucide-react';
 import {getImageProps} from 'next/image';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {LetterScene} from './letter-scene';
@@ -10,7 +10,8 @@ const {props:stampArt}=getImageProps({src:'/moving-day.webp',alt:'',width:192,he
 const wait=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const nextFrame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
 
-export function Letter({open,onToggle}:{open:boolean;onToggle:()=>void}){
+/** With onEnter, the letter is the first thing a visitor sees, and reading it leads on to the homepage. */
+export function Letter({open,onToggle,onEnter}:{open:boolean;onToggle:()=>void;onEnter?:()=>void}){
  const section=useRef<HTMLElement>(null),canvas=useRef<HTMLCanvasElement>(null);
  const slot=useRef<HTMLSpanElement>(null),article=useRef<HTMLElement>(null),trigger=useRef<HTMLButtonElement>(null);
  const scene=useRef<LetterScene|null>(null),loading=useRef<Promise<LetterScene|null>|null>(null);
@@ -132,9 +133,10 @@ export function Letter({open,onToggle}:{open:boolean;onToggle:()=>void}){
  return <section className="letter-band" id="letter" aria-label="A letter from Bhuvi" data-phase={phase} data-lit={lit} ref={section}
   onPointerMove={event=>lean(event,(event.target as Element).closest('.envelope-trigger')?1:0)}
   onClick={()=>{if(now.current==='opening'&&scene.current&&performance.now()-motion.current.asked>600)motion.current.clock=Math.max(motion.current.clock,scene.current.duration-.02);}}>
+  {onEnter&&<span className="poster-frame" aria-hidden="true"/>}
   <canvas ref={canvas} className="letter-canvas" aria-hidden="true"/>
   <div className="letter-desk">
-   <p className="letter-call">There’s a letter <span>here for you.</span></p>
+   {onEnter?<h1 className="letter-call">Bhuvi has a letter <span>for you.</span></h1>:<p className="letter-call">There’s a letter <span>here for you.</span></p>}
    <button type="button" className="envelope-trigger" ref={trigger} aria-expanded={open} aria-controls="bhuvi-letter" onClick={event=>{event.stopPropagation();onToggle();}}>
     <span className="envelope-slot" ref={slot} aria-hidden="true">
      <span className="flat-envelope"><span className="flat-flap"/><span className="flat-seal"><Heart size={26} fill="currentColor"/></span></span>
@@ -157,7 +159,8 @@ export function Letter({open,onToggle}:{open:boolean;onToggle:()=>void}){
     <p className="signature">Love, Bhuvi</p>
     </div>
    </article>
-   <button type="button" className="button fold-button" onClick={onToggle}><RotateCcw size={18}/> Put it back</button>
+   {onEnter?<button type="button" className="button red-button" onClick={onEnter}><House size={20}/> Come on in</button>:
+    <button type="button" className="button fold-button" onClick={onToggle}><RotateCcw size={18}/> Put it back</button>}
   </div>
  </section>;
 }

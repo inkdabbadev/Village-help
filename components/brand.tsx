@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {ArrowUpRight, PackageOpen, Heart, Star} from 'lucide-react';
+import {SignCloud} from './poster';
 
 export function Boxu({className='',happy=false}:{className?:string;happy?:boolean}){
  return <svg className={'boxu '+className} viewBox="0 0 246 246" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -14,7 +15,7 @@ export function Boxu({className='',happy=false}:{className?:string;happy?:boolea
 
 export function Masthead(){
  return <header className="masthead"><div className="wrap mast-inner">
- <Link href="/" className="wordmark"><span className="brand-icon"><PackageOpen size={22} strokeWidth={2.4}/></span><span>The Village Crew<span className="red">.</span></span></Link>
+ <Link href="/" className="wordmark"><SignCloud/><span className="brand-icon"><PackageOpen size={22} strokeWidth={2.4}/></span><span><span className="word-the">The</span> Village Crew<span className="red">.</span></span></Link>
  <nav aria-label="Main navigation"><Link href="/#letter">The letter</Link><Link href="/#missions">The crew</Link><Link className="nav-hq" href="/hq">Moving HQ <ArrowUpRight size={14}/></Link></nav>
  </div></header>;
 }
