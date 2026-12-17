@@ -1,8 +1,9 @@
 import {
  AmbientLight,BackSide,BufferAttribute,BufferGeometry,CanvasTexture,DirectionalLight,DoubleSide,FrontSide,Group,Mesh,
  MeshLambertMaterial,MeshPhongMaterial,PCFShadowMap,PerspectiveCamera,PlaneGeometry,Scene,ShadowMaterial,Shape,ShapeGeometry,
- SRGBColorSpace,TetrahedronGeometry,WebGLRenderer,type Material,type Texture
+ SRGBColorSpace,WebGLRenderer,type Material,type Texture
 } from 'three';
+import {envelopeArt as art} from './envelope-art';
 
 /*
  World units are CSS pixels and z = 0 projects 1:1, so the finished sheet lands exactly
@@ -17,7 +18,9 @@ const easeOut=(x:number)=>1-Math.pow(1-x,3);
 const mix=(a:number,b:number,x:number)=>a+(b-a)*x;
 /* A C6 envelope, the size a single card of writing paper slides into without a fold. */
 const envelopeRatio=.7;
-const kraft='#efd8ab',wax='#a3281f',sheetColor='#fffaf0';
+const kraft=art.kraft,flapColor='#f3dfb6',liningColor='#b7301f',sheetColor='#fffaf0';
+/* Half the width of a flap with a softly rounded tip, v of the way from its fold to the tip. */
+const flapHalf=(v:number)=>1-v+.13*Math.sqrt(Math.max(0,1-v))*v;
 
 function surface(width:number,height:number,ratio:number,paint:(ctx:CanvasRenderingContext2D)=>void){
  const canvas=document.createElement('canvas');
@@ -61,23 +64,23 @@ function paintSheet(article:HTMLElement,ratio:number,linen:HTMLImageElement){
  });
 }
 
-/* A strip of paper described only by its bend angle along its length. */
+/* A flap of paper described only by its bend angle along its length. Its print lies flat, whatever the outline. */
 class Ribbon{
  geometry=new BufferGeometry();
  private position:BufferAttribute;
- constructor(public stations:number[],private columns:number,length:number){
+ constructor(public stations:number[],private columns:number,length:number,private half:(s:number)=>number){
   const rows=stations.length,uv=new Float32Array(rows*columns*2),index:number[]=[];
   this.position=new BufferAttribute(new Float32Array(rows*columns*3),3);
   for(let r=0;r<rows;r++)for(let c=0;c<columns;c++){
-   uv[(r*columns+c)*2]=c/(columns-1);uv[(r*columns+c)*2+1]=1-stations[r]/length;
+   uv[(r*columns+c)*2]=.5+(c/(columns-1)-.5)*half(stations[r])/half(0);uv[(r*columns+c)*2+1]=1-stations[r]/length;
    if(r<rows-1&&c<columns-1){const i=r*columns+c;index.push(i,i+columns,i+1,i+1,i+columns,i+columns+1);}
   }
   this.geometry.setAttribute('position',this.position);
   this.geometry.setAttribute('uv',new BufferAttribute(uv,2));
   this.geometry.setIndex(index);
  }
- shape(angle:(s:number)=>number,half:(s:number)=>number,twist=0){
-  const {stations,columns,position}=this,profile:{y:number;z:number;a:number}[]=[];
+ shape(angle:(s:number)=>number){
+  const {stations,columns,position,half}=this,profile:{y:number;z:number;a:number}[]=[];
   let y=0,z=0;
   for(let r=0;r<stations.length;r++){
    const a=angle(stations[r]);
@@ -86,7 +89,7 @@ class Ribbon{
    const width=half(stations[r]);
    for(let c=0;c<columns;c++){
     const across=c/(columns-1)*2-1;
-    position.setXYZ(r*columns+c,across*width,y,z+twist*across*stations[r]);
+    position.setXYZ(r*columns+c,across*width,y,z);
    }
   }
   position.needsUpdate=true;
@@ -139,6 +142,10 @@ function sealGeometry(radius:number){
   points.push(x,y,rim*(radius*.15+dish*radius*.11+heart*radius*.13));
   if(r<rings){const i=r*around+k,j=r*around+(k+1)%around;index.push(i,i+around,j,j,i+around,j+around);}
  }
+ // A flat back, for when the open flap shows the wax from behind.
+ const back=points.length/3,rim=rings*around*3;
+ for(let k=0;k<around;k++){points.push(points[rim+k*3],points[rim+k*3+1],0);index.push(back+around,back+(k+1)%around,back+k);}
+ points.push(0,0,0);
  const geometry=new BufferGeometry();
  geometry.setAttribute('position',new BufferAttribute(new Float32Array(points),3));
  geometry.setIndex(index);geometry.computeVertexNormals();
@@ -153,7 +160,6 @@ export class LetterScene{
  private camera=new PerspectiveCamera(30,1,200,5000);
  private light=new DirectionalLight('#ffffff',Math.PI*.64);
  private envelope=new Group();
- private crumbs:Mesh[]=[];
  private flap?:Ribbon;private seal?:Mesh;
  private sheet?:Sheet;private sheetGroup?:Group;
  private parts:{dispose():void}[]=[];private sheetParts:{dispose():void}[]=[];
@@ -202,7 +208,8 @@ export class LetterScene{
  extend(height:number){
   this.height=height;
   this.renderer.setPixelRatio(Math.min(this.ratio,4096/height));
-  this.renderer.setSize(this.width,height,false);
+  // The picture carries its own size, so it is never stretched when the page around it grows.
+  this.renderer.setSize(this.width,height);
   this.camera.setViewOffset(this.width,this.closed,0,0,this.width,height);
   const reach=Math.max(this.width,height)*.62,middle=(this.closed-height)/2;
   this.light.target.position.set(0,middle,0);
@@ -212,7 +219,7 @@ export class LetterScene{
  }
 
  private buildEnvelope(){
-  this.parts.forEach(part=>part.dispose());this.parts=[];this.envelope.clear();this.crumbs=[];
+  this.parts.forEach(part=>part.dispose());this.parts=[];this.envelope.clear();
   const w=this.slot.width,h=w*envelopeRatio,ratio=Math.min(3,this.ratio*1.5),sharp=this.renderer.capabilities.getMaxAnisotropy();
   const deep=this.thickness,parts=this.parts;
   const texture=(width:number,height:number,paint:(ctx:CanvasRenderingContext2D)=>void)=>{const map=asTexture(surface(width,height,ratio,paint),sharp);parts.push(map);return map;};
@@ -222,14 +229,13 @@ export class LetterScene{
   const address=this.add(this.envelope,new PlaneGeometry(w,h),matte(front),parts);
   address.rotation.y=Math.PI;address.position.z=-1;
 
-  // Lining: the flower print from the kurta in the illustration.
+  // Lining: one plain sheet of red paper, glued in with an even margin all the way round.
+  const reach=h*.66,margin=w*.034,side=margin*w/2/reach;
   const lining=texture(w,h,ctx=>{
-   ctx.fillStyle='#b23a29';ctx.fillRect(0,0,w,h);ctx.fillStyle='#fdeccb';
-   const step=w/13;
-   for(let row=-1;row*step*.78<h+step;row++)for(let c=-1;c<14;c++){
-    const x=(c+(row%2?.5:0))*step+step/2,y=row*step*.78+step/2;
-    for(let k=0;k<6;k++){ctx.save();ctx.translate(x,y);ctx.rotate(k*Math.PI/3+row);ctx.beginPath();ctx.ellipse(0,-step*.2,step*.085,step*.15,0,0,7);ctx.fill();ctx.restore();}
-   }
+   paper(ctx,w,h,flapColor,this.linen);
+   ctx.save();ctx.beginPath();ctx.rect(side,0,w-side*2,h);ctx.clip();paper(ctx,w,h,liningColor,this.linen);ctx.restore();
+   const g=ctx.createLinearGradient(0,0,0,h*.5);g.addColorStop(0,'rgba(58,10,4,.12)');g.addColorStop(1,'rgba(58,10,4,.5)');
+   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   });
   this.add(this.envelope,new PlaneGeometry(w,h),matte(lining),parts,false);
 
@@ -260,23 +266,28 @@ export class LetterScene{
    const edge=this.add(this.envelope,new PlaneGeometry(turn?deep+6:width,turn?width:deep+6),new MeshLambertMaterial({color:'#e2c690',side:DoubleSide}),parts,false);
    edge.position.set(x,y,(deep+4)/2);edge.rotation.set(turn?0:Math.PI/2,turn,0);
   }
-  const reach=h*.66,stations=Array.from({length:33},(_,i)=>reach*i/32);
-  this.flap=new Ribbon(stations,17,reach);
+  // Stations crowd towards the tip, which keeps its rounding smooth.
+  const stations=Array.from({length:49},(_,i)=>reach*(1-(1-i/48)**1.5));
+  this.flap=new Ribbon(stations,17,reach,s=>w/2*flapHalf(s/reach));
   const outside=texture(w,reach,ctx=>{
-   paper(ctx,w,reach,'#f3dfb6',this.linen);
+   paper(ctx,w,reach,flapColor,this.linen);
    const g=ctx.createLinearGradient(0,0,0,reach);g.addColorStop(0,'rgba(120,80,34,.16)');g.addColorStop(.12,'rgba(255,248,224,.25)');g.addColorStop(1,'rgba(120,80,34,.08)');
    ctx.fillStyle=g;ctx.fillRect(0,0,w,reach);
   });
-  const inner=lining.clone();inner.needsUpdate=true;inner.repeat.set(1,reach/h);parts.push(inner);
+  const inner=texture(w,reach,ctx=>{
+   paper(ctx,w,reach,flapColor,this.linen);
+   const end=reach-margin*1.5,edge=Array.from({length:61},(_,i)=>{const v=1-(1-i/60)**1.5;return [(w/2-side)*flapHalf(v),end*v];});
+   ctx.save();ctx.beginPath();
+   edge.forEach(([x,y])=>ctx.lineTo(w/2+x,y));edge.reverse().forEach(([x,y])=>ctx.lineTo(w/2-x,y));
+   ctx.closePath();ctx.clip();paper(ctx,w,reach,liningColor,this.linen);
+   const g=ctx.createLinearGradient(0,0,0,reach*.5);g.addColorStop(0,'rgba(58,10,4,.12)');g.addColorStop(1,'rgba(58,10,4,0)');
+   ctx.fillStyle=g;ctx.fillRect(0,0,w,reach);ctx.restore();
+  });
   this.add(this.envelope,this.flap.geometry,matte(outside),parts);
   this.add(this.envelope,this.flap.geometry,matte(inner,BackSide),parts,false);
 
   const radius=w*.078;
   this.seal=this.add(this.envelope,sealGeometry(radius),new MeshPhongMaterial({color:'#b02a1f',specular:'#8a4a3c',shininess:34}),parts);
-  for(let i=0;i<18;i++){
-   const crumb=this.add(this.envelope,new TetrahedronGeometry(radius*(.07+(i*37%10)*.011)),new MeshPhongMaterial({color:wax,specular:'#ff9d85',shininess:30}),parts);
-   crumb.visible=false;this.crumbs.push(crumb);
-  }
   const desk=new Mesh(new PlaneGeometry(6000,6000),new ShadowMaterial({color:'#060c1c',opacity:.52}));
   desk.position.z=-44;desk.receiveShadow=true;desk.name='desk';
   const old=this.scene.getObjectByName('desk');if(old)this.scene.remove(old);
@@ -284,31 +295,23 @@ export class LetterScene{
  }
 
  private paintAddress(ctx:CanvasRenderingContext2D,w:number,h:number){
-  paper(ctx,w,h,kraft,this.linen);
-  const ink='#2b3c63',size=w*.17;
-  ctx.fillStyle=ink;ctx.textBaseline='alphabetic';
-  ctx.save();ctx.translate(w*.1,h*.63);ctx.rotate(-.035);
-  ctx.font=`700 ${size}px Caveat, cursive`;ctx.fillText('For you',0,0);
-  ctx.strokeStyle=ink;ctx.lineWidth=w*.006;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(w*.01,h*.07);ctx.quadraticCurveTo(w*.2,h*.03,w*.4,h*.065);ctx.stroke();
-  ctx.font=`600 ${size*.5}px Caveat, cursive`;ctx.fillText('love, Bhuvi',w*.02,h*.24);ctx.restore();
+  paper(ctx,w,h,art.kraft,this.linen);
+  const {writing,stamp,postmark}=art,turn=Math.PI/180;
+  ctx.scale(w/1000,w/1000);ctx.lineCap='round';
+  ctx.save();ctx.translate(writing.x,writing.y);ctx.rotate(writing.turn*turn);
+  ctx.fillStyle=ctx.strokeStyle=art.ink;ctx.lineWidth=6;
+  ctx.fill(new Path2D(writing.words));ctx.stroke(new Path2D(writing.underline));ctx.restore();
 
   // The moving-day print doubles as the postage stamp.
-  const sw=w*.27,sh=sw*.82,x=w-sw-w*.06,y=h*.1,tooth=sw/22;
-  ctx.save();ctx.translate(x+sw/2,y+sh/2);ctx.rotate(.045);ctx.translate(-sw/2,-sh/2);
-  ctx.shadowColor='rgba(70,40,10,.4)';ctx.shadowBlur=w*.008;ctx.shadowOffsetY=w*.004;
-  ctx.fillStyle='#fffaf0';ctx.beginPath();ctx.rect(0,0,sw,sh);ctx.fill();ctx.shadowColor='transparent';
-  ctx.fillStyle=kraft;
-  for(let i=0;i<=11;i++){for(const top of [0,sh]){ctx.beginPath();ctx.arc(i*sw/11,top,tooth*.62,0,7);ctx.fill();}}
-  for(let i=1;i<9;i++){for(const left of [0,sw]){ctx.beginPath();ctx.arc(left,i*sh/9,tooth*.62,0,7);ctx.fill();}}
-  const pad=sw*.08;
-  if(this.stamp.naturalWidth)ctx.drawImage(this.stamp,pad,pad,sw-pad*2,sh-pad*2);
+  ctx.save();ctx.translate(stamp.x+stamp.width/2,stamp.y+stamp.height/2);ctx.rotate(stamp.turn*turn);ctx.translate(-stamp.width/2,-stamp.height/2);
+  ctx.fillStyle='rgba(70,40,10,.16)';ctx.fillRect(-2,4,stamp.width+4,stamp.height+2);
+  ctx.fillStyle='#fffaf0';ctx.fillRect(0,0,stamp.width,stamp.height);
+  ctx.fillStyle=art.kraft;for(const [x,y] of stamp.holes){ctx.beginPath();ctx.arc(x,y,stamp.tooth,0,7);ctx.fill();}
+  if(this.stamp.naturalWidth)ctx.drawImage(this.stamp,stamp.border,stamp.border,stamp.width-stamp.border*2,stamp.height-stamp.border*2);
   ctx.restore();
-  ctx.strokeStyle='rgba(43,60,99,.62)';ctx.lineWidth=w*.0055;
-  for(let i=0;i<5;i++){ctx.beginPath();for(let k=0;k<=40;k++){const px=w*.5+k*w*.0085,py=h*.17+i*h*.055+Math.sin(k*.62)*h*.013;if(k)ctx.lineTo(px,py);else ctx.moveTo(px,py);}ctx.stroke();}
-  ctx.beginPath();ctx.arc(w*.5,h*.28,h*.15,0,7);ctx.stroke();ctx.beginPath();ctx.arc(w*.5,h*.28,h*.115,0,7);ctx.stroke();
-  ctx.fillStyle='rgba(43,60,99,.7)';ctx.save();ctx.translate(w*.5,h*.28);ctx.rotate(-.2);ctx.scale(h*.052,-h*.052);
-  ctx.beginPath();for(let k=0;k<=60;k++){const t=k/60*Math.PI*2;ctx.lineTo(16*Math.sin(t)**3/14,(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/14);}ctx.fill();ctx.restore();
+  ctx.strokeStyle='rgba(43,60,99,.62)';ctx.lineWidth=5.5;ctx.stroke(new Path2D(postmark.waves));
+  for(const ring of postmark.rings){ctx.beginPath();ctx.arc(postmark.x,postmark.y,ring,0,7);ctx.stroke();}
+  ctx.fillStyle='rgba(43,60,99,.7)';ctx.fill(new Path2D(postmark.heart));
  }
 
  /* Called just before opening or closing, once the fonts and the final layout are known. */
@@ -319,7 +322,7 @@ export class LetterScene{
   this.measure(width,height);
   Object.assign(letter,{top:this.closed/2-top,x:left+width/2-this.width/2});
   this.sheet=new Sheet(width,height);
-  const ratio=Math.min(this.ratio*1.15,4096/height),sharp=this.renderer.capabilities.getMaxAnisotropy();
+  const ratio=Math.min(this.ratio*1.15,Math.min(6144,this.renderer.capabilities.maxTextureSize)/height),sharp=this.renderer.capabilities.getMaxAnisotropy();
   const written=paintSheet(article,ratio,this.linen);
   const front=written;
   const back=surface(width,height,ratio*.6,ctx=>{ctx.fillStyle='#faf1df';ctx.fillRect(0,0,width,height);ctx.globalAlpha=.1;ctx.drawImage(written,0,0,width,height);});
@@ -341,6 +344,9 @@ export class LetterScene{
   return Math.abs(t.tx-t.x)+Math.abs(t.ty-t.y)+Math.abs(t.tl-t.lift)>.002;
  }
 
+ /* Draws the busiest moment once and covers it again before the screen updates, so the first opening has nothing left to load. */
+ warm(){this.render(1.9);this.render(0);}
+
  render(time:number){
   const {slot,letter,envelope,tilt,thickness:deep}=this,w=slot.width,h=w*envelopeRatio;
   const flip=ease(span(time,0,.95)),idle=1-span(time,0,.5);
@@ -354,34 +360,25 @@ export class LetterScene{
    envelope.position.set(mix(homeX,letter.x,carry),mix(settled,letter.top-letter.height-h*1.5,pull),mix(-14,-2,flip)+tilt.lift*26*idle+Math.sin(flip*Math.PI)*190);
   }else{
    const tuck=ease(span(time,2.6,3.6));
-   envelope.position.set(mix(homeX,letter.x,tuck),mix(settled,letter.top-letter.height*.55,tuck),-14+tilt.lift*26*idle+Math.sin(flip*Math.PI)*190-tuck*(deep+14));
+   envelope.position.set(mix(homeX,letter.x,tuck),mix(settled,letter.top-Math.max(letter.height*.55,h*1.26),tuck),-14+tilt.lift*26*idle+Math.sin(flip*Math.PI)*190-tuck*(deep+14));
   }
   envelope.scale.setScalar(near);
 
-  // Wax gives way first, then the flap follows.
-  const press=span(time,.95,1.2),snap=time-1.18;
-  const lift=span(time,1.18,2.02),open=easeOut(lift),spring=Math.sin(lift*Math.PI*2.2)*(1-lift)*.16;
+  // The seal gives a little, then lifts away in one piece with the flap.
+  const press=span(time,.95,1.2);
+  const open=(1-Math.cos(span(time,1.14,1.98)*Math.PI))/2,settle=Math.sin(span(time,1.84,2.3)*Math.PI)*.07;
   const stuck=span(time,1.02,1.2)*.12*(1-span(time,1.18,1.3));
-  const angle=stuck+(Math.PI+.06)*(open+spring*(lift>.35?1:0));
+  const angle=stuck+(Math.PI+.06)*open-settle;
   const curl=.5*Math.sin(Math.PI*span(time,1.15,1.95))+.05;
   if(this.flap&&this.seal){
    const reach=h*.66,base=mix(deep+7,-.5,ease(span(time,1.3,1.8)));
-   const profile=this.flap.shape(
-    s=>angle-curl*(s/reach)**1.4*(open>.98?.4:1),
-    s=>{const v=s/reach;return w/2*(1-v+.13*Math.sqrt(Math.max(0,1-v))*v);});
+   const profile=this.flap.shape(s=>angle-curl*(s/reach)**1.4*mix(1,.4,span(open,.9,1)));
    for(const child of envelope.children)if((child as Mesh).geometry===this.flap.geometry)child.position.set(0,h/2,base);
-   const tip=profile[Math.round(this.flap.stations.length*.84)];
+   const tip=profile[this.flap.stations.findIndex(s=>s>=reach*.84)];
    this.seal.position.set(0,h/2+tip.y+Math.sin(tip.a)*1,base+tip.z+Math.cos(tip.a)*1);
-   this.seal.rotation.set(-tip.a,0,.12+press*(1-press)*.5);
+   this.seal.rotation.set(-tip.a,0,.12);
    this.seal.scale.setScalar(1);this.seal.scale.z=1-Math.sin(press*Math.PI)*.35;
   }
-  this.crumbs.forEach((crumb,i)=>{
-   const turn=i*2.399,speed=70+(i*53%90),life=span(snap,0,.95);
-   crumb.visible=snap>0&&life<1;
-   if(!crumb.visible)return;
-   crumb.position.set(Math.cos(turn)*(12+speed*1.7*snap),-h*.06+Math.sin(turn)*(12+speed*snap)+60*snap-620*snap*snap,deep+22+(90+speed)*snap-150*snap*snap);
-   crumb.rotation.set(snap*(6+i%5),snap*(4+i%7),i);crumb.scale.setScalar(1-life**4);
-  });
 
   if(this.sheet&&this.sheetGroup){
    const {height,scale}=letter,group=this.sheetGroup,y=envelope.position.y,length=height*scale;

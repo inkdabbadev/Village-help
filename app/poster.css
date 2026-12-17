@@ -1,6 +1,6 @@
 /* The homepage as a hand-painted truck poster: signboard lettering, a framed sheet and bright enamel. */
-@font-face{font-family:'Poster Display';src:url('/fonts/poster-display.woff2') format('woff2');font-display:swap}
-@font-face{font-family:'Poster Italic';src:url('/fonts/poster-italic.woff2') format('woff2');font-display:swap}
+@font-face{font-family:'Poster Display';src:url('/fonts/poster-display.woff2') format('woff2');font-display:block}
+@font-face{font-family:'Poster Italic';src:url('/fonts/poster-italic.woff2') format('woff2');font-display:block}
 @font-face{font-family:'Poster Roman';src:url('/fonts/poster-roman.woff2') format('woff2');font-display:swap}
 :is(.village-home,.booking-journey),body:has(.village-home,.booking-journey){
  --show:'Poster Display',Georgia,serif;--sign:'Poster Italic',Georgia,serif;
@@ -31,7 +31,8 @@ body:has(.village-home)>.masthead nav .nav-hq{display:none}
 /* The sheet */
 .invitation{--aw:min(880px,calc(100vw - var(--frame)*.8));--w:min(var(--aw),740px);position:relative;isolation:isolate;display:flex;flex-direction:column;min-height:max(100svh,640px);padding:calc(var(--mast) + clamp(22px,3.4svh,46px)) calc(var(--frame)*.36) calc(var(--frame)*.25);overflow:clip;background:var(--page)}
 .invitation:after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:var(--linen);opacity:.5}
-.poster-frame{position:absolute;inset:0;z-index:2;pointer-events:none;border:0 solid transparent;border-image:url('/poster-frame.svg') 100/var(--frame) stretch}
+/* The frame travels inside this stylesheet, so the page never shows without it. */
+:is(.poster-frame,.poster-foot){position:absolute;inset:0;z-index:2;pointer-events:none;border:0 solid transparent;border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 300 300'%3E%3Cdefs%3E%3Cg id='c'%3E%3Cpath d='M0 0H100V21H86C73 21 71 25 69 35 65 58 58 65 35 69 25 71 21 73 21 86V100H0Z' fill='%23c4281c'/%3E%3Cg fill='%23f8c22c' stroke='%23241a16' stroke-width='1'%3E%3Cpath d='M11 11C30 8 46 14 55 27 38 33 20 27 11 11Z'/%3E%3Cpath d='M11 11C8 30 14 46 27 55 33 38 27 20 11 11Z'/%3E%3Cpath d='M12 12C28 18 40 28 45 45 28 40 18 28 12 12Z'/%3E%3Ccircle cx='66' cy='14' r='4.5'/%3E%3Ccircle cx='14' cy='66' r='4.5'/%3E%3C/g%3E%3C/g%3E%3C/defs%3E%3Cpath fill='%23c4281c' fill-rule='evenodd' d='M0 0H300V300H0ZM100 24.500H86C76 24.500 74 28 72 37 67 61 61 67 37 72 28 74 24.500 76 24.500 86V214C24.500 224 28 226 37 228 61 233 67 239 72 263 74 272 76 275.500 86 275.500H214C224 275.500 226 272 228 263 233 239 239 233 263 228 272 226 275.500 224 275.500 214V86C275.500 76 272 74 263 72 239 67 233 61 228 37 226 28 224 24.500 214 24.500Z'/%3E%3Cuse href='%23c'/%3E%3Cuse href='%23c' transform='translate(300) scale(-1 1)'/%3E%3Cuse href='%23c' transform='translate(0 300) scale(1 -1)'/%3E%3Cuse href='%23c' transform='translate(300 300) scale(-1)'/%3E%3Cpath d='M100 24.500H86C76 24.500 74 28 72 37 67 61 61 67 37 72 28 74 24.500 76 24.500 86V214C24.500 224 28 226 37 228 61 233 67 239 72 263 74 272 76 275.500 86 275.500H214C224 275.500 226 272 228 263 233 239 239 233 263 228 272 226 275.500 224 275.500 214V86C275.500 76 272 74 263 72 239 67 233 61 228 37 226 28 224 24.500 214 24.500Z' fill='none' stroke='%23241a16' stroke-width='9'/%3E%3Cpath d='M100 24.500H86C76 24.500 74 28 72 37 67 61 61 67 37 72 28 74 24.500 76 24.500 86V214C24.500 224 28 226 37 228 61 233 67 239 72 263 74 272 76 275.500 86 275.500H214C224 275.500 226 272 228 263 233 239 239 233 263 228 272 226 275.500 224 275.500 214V86C275.500 76 272 74 263 72 239 67 233 61 228 37 226 28 224 24.500 214 24.500Z' fill='none' stroke='%233f93c0' stroke-width='6'/%3E%3C/svg%3E") 100/var(--frame) stretch}
 .invitation-copy{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;width:var(--w);margin:auto}
 .village-home .poster-title{width:100%;max-width:none;line-height:0;font-size:1rem}
 .poster-title svg{display:block;width:100%;height:auto}
@@ -123,14 +124,30 @@ g.sign-board{fill:var(--brick);stroke:var(--brick);stroke-width:52}
 body:has(.letter-welcome)>:is(.masthead,.foot){display:none}
 .letter-welcome .letter-band{min-height:100svh}
 .letter-welcome .letter-desk{height:max(100svh,560px);padding-block:clamp(48px,8svh,90px) clamp(40px,6svh,70px)}
-.letter-welcome .poster-frame{z-index:1}
+/* The border runs the full length of the letter and scrolls with it. No part of it depends on the height of the screen,
+   which changes on a phone whenever the browser bar shrinks. The bottom is its own piece, so it can glide into place. */
+.letter-welcome .poster-frame{z-index:3;bottom:calc(var(--frame) - 1px);border-image-width:var(--frame) var(--frame) 0}
+.letter-welcome .poster-foot{z-index:3;top:auto;height:var(--frame);border-image-width:0 var(--frame) var(--frame)}
+.letter-welcome .letter-band[data-phase=open] .letter-reveal{z-index:2}
+.letter-welcome .letter-band{background:var(--linen),radial-gradient(ellipse 75% 60% at 34% 24%,#3d8db9 0,transparent 72%) 0 0/100% 100svh no-repeat,var(--deep)}
+/* Phone browsers tint their bars with the page colour, which carries the red border to the edge of the screen. */
+html:has(.letter-welcome),body:has(.letter-welcome){background:var(--brick,#c4281c)}
 .letter-welcome .letter-call{max-width:calc(100vw - var(--frame)*1.4);text-shadow:0 .05em 0 #0c2c42}
 .letter-welcome :focus-visible{outline-color:var(--sun)}
 .letter-welcome .letter-sheet:focus-visible{outline:none}
+@media(max-width:860px){
+ .letter-welcome .letter-desk{padding-inline:40px}
+ .letter-welcome .letter-reveal{padding:54px 28px 58px}
+}
+/* A scrollbar appearing when the letter opens would nudge everything sideways. */
+html:has(.letter-welcome){scrollbar-width:none}
+html:has(.letter-welcome)::-webkit-scrollbar{display:none}
 /* Keep the way in on the same screen as the letter. */
 @media(min-width:861px){
- .letter-welcome .letter-reveal{padding-block:34px 40px;gap:20px}
- .letter-welcome .letter-sheet{--hand:clamp(1.3rem,min(2vw,3.05svh),2rem);padding-block:clamp(26px,4.4svh,56px) clamp(22px,3.6svh,44px)}
+ .letter-welcome .letter-reveal{padding-block:32px 34px;gap:16px}
+ .letter-welcome .letter-sheet{--hand:clamp(1.35rem,min(1.75vw,2.75svh),2rem);width:min(1260px,100%);line-height:1.26;padding-block:clamp(24px,3.6svh,48px) clamp(20px,3.2svh,40px)}
+ .letter-welcome .letter-sheet h2{font-size:2.3em;margin-bottom:.3em}
+ .letter-welcome .letter-sheet p+p{margin-top:.5em}
 }
 /* Nothing scrolls until the letter is open. A very short window still can, so the button stays in reach. */
 @media(min-height:560px){html:has(.letter-welcome .letter-band:not([data-phase=open])){overflow:hidden}}

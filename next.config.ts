@@ -14,7 +14,7 @@ const config: NextConfig = {
     {key:'X-Content-Type-Options', value:'nosniff'},
     {key:'X-Frame-Options', value:'DENY'},
     {key:'Permissions-Policy', value:'camera=(self), microphone=(), geolocation=()'}
-  ]},{source:'/:art(linen.webp|moving-day.webp|moving-day-map.png)',headers:[
+  ]},{source:'/:art(linen.webp|moving-day.webp|moving-day-map.png|fonts/poster-display.woff2|fonts/poster-italic.woff2|fonts/poster-roman.woff2)',headers:[
     {key:'Cache-Control', value:'public, max-age=604800, stale-while-revalidate=2592000'}
   ]}]; }
 };
