@@ -30,6 +30,17 @@ async function join(bookings:unknown[],options:{consent?:boolean;photo?:boolean;
 }
 const statuses=async(id:string)=>(await cloud.db.query<{status:string}>('select w.status from vh_whatsapp_messages w join vh_bookings b on b.id=w.booking_id where b.volunteer_id=$1 order by 1',[id])).rows.map(r=>r.status);
 const sentTo=(phone:string)=>cloud.sent.filter(message=>message.chatId===phone.slice(1)+'@c.us');
+async function addPhoto(id:string,name='face'){
+ const path=id+'/photos/'+name+'.jpg';
+ cloud.files.set(path,await sharp({create:{width:600,height:600,channels:3,background:'#12a05c'}}).jpeg().toBuffer());
+ await cloud.db.query('select village_photo_commit($1,$2,true)',[id,path]);
+}
+async function showsPortrait(image:Buffer){
+ const {data,info}=await sharp(image).removeAlpha().raw().toBuffer({resolveWithObject:true});
+ let portrait=0;
+ for(let i=0;i<data.length;i+=info.channels)if(data[i]<80&&data[i+1]>120&&data[i+2]<130)portrait++;
+ return portrait/(info.width*info.height)>.02;
+}
 
 test('joining sends one ID card to that number, without ticking any box',async()=>{
  const {crew,token,phone}=await join([slot('01-boxes',4),slot('01-boxes',0),flex]);
@@ -62,15 +73,48 @@ test('a card waits for the portrait and then goes out with it',async()=>{
  const {crew,phone}=await join([slot('05-kitchen',0)],{photo:true});
  await lib.sendCards();
  assert.equal(sentTo(phone).length,0);
- const path=crew.id+'/photos/face.jpg';
- cloud.files.set(path,await sharp({create:{width:600,height:600,channels:3,background:'#12a05c'}}).jpeg().toBuffer());
- await cloud.db.query('select village_photo_commit($1,$2,true)',[crew.id,path]);
+ await addPhoto(crew.id);
  await lib.sendCards();
  assert.equal(sentTo(phone).length,1);
- const {data,info}=await sharp(sentTo(phone)[0].image).removeAlpha().raw().toBuffer({resolveWithObject:true});
- let portrait=0;
- for(let i=0;i<data.length;i+=info.channels)if(data[i]<80&&data[i+1]>120&&data[i+2]<130)portrait++;
- assert.ok(portrait/(info.width*info.height)>.02,'the portrait is on the card');
+ assert.ok(await showsPortrait(sentTo(phone)[0].image!));
+});
+
+test('a portrait that arrives after the card sends it once more, with the portrait',async()=>{
+ const {crew,phone}=await join([slot('05-kitchen',4),flex]);
+ await lib.sendCards();
+ assert.equal(await showsPortrait(sentTo(phone)[0].image!),false);
+ await addPhoto(crew.id);
+ await lib.sendCards();
+ assert.equal(sentTo(phone).length,2);
+ assert.ok(await showsPortrait(sentTo(phone)[1].image!));
+ await addPhoto(crew.id,'another');
+ await cloud.db.query("select village_privacy('volunteer',$1,'photo',null)",[crew.id]);
+ await addPhoto(crew.id,'third');
+ await lib.sendCards();
+ assert.equal(sentTo(phone).length,2);
+ assert.deepEqual(await statuses(crew.id),['accepted','on_card']);
+});
+
+test('a portrait saved while the card is being sent is not missed',async()=>{
+ const {crew,phone}=await join([flex]);
+ const usual=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>{
+  if(String(input).includes('sendFileByUpload')&&!sentTo(phone).length)await addPhoto(crew.id);
+  return usual(input,init);
+ };
+ try{await lib.sendCards();}finally{globalThis.fetch=usual;}
+ assert.equal(sentTo(phone).length,2);
+ assert.ok(await showsPortrait(sentTo(phone)[1].image!));
+ assert.deepEqual(await statuses(crew.id),['accepted']);
+});
+
+test('a late portrait sends nothing to someone who turned WhatsApp off',async()=>{
+ const {crew,phone}=await join([flex]);
+ await lib.sendCards();
+ await cloud.db.query("select village_privacy('volunteer',$1,'consent',false)",[crew.id]);
+ await addPhoto(crew.id);
+ await lib.sendCards();
+ assert.equal(sentTo(phone).length,1);
 });
 
 test('turning WhatsApp off or being deleted before it sends stops the card',async()=>{

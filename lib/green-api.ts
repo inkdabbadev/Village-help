@@ -23,6 +23,17 @@ export function greenConfiguration(env:Record<string,string|undefined>=process.e
  }catch{return null;}
 }
 
+/* Names the setting that stops WhatsApp from sending. It never repeats the value. */
+export function greenProblem(env:Record<string,string|undefined>=process.env){
+ if(greenConfiguration(env))return null;
+ if(env.WHATSAPP_DELIVERY_MODE!=='green')return 'Not sending · set WHATSAPP_DELIVERY_MODE to green, then redeploy';
+ const works=(value:Record<string,string|undefined>)=>Boolean(greenConfiguration({
+  WHATSAPP_DELIVERY_MODE:'green',GREEN_API_URL:'https://api.green-api.com',GREEN_API_INSTANCE_ID:'1',GREEN_API_INSTANCE_TOKEN:'x',NEXT_PUBLIC_APP_URL:'https://app.example',...value}));
+ const wrong=['GREEN_API_URL','GREEN_API_MEDIA_URL','GREEN_API_INSTANCE_ID','GREEN_API_INSTANCE_TOKEN'].filter(key=>!works({[key]:env[key]}));
+ if(!works({NEXT_PUBLIC_APP_URL:env.NEXT_PUBLIC_APP_URL,VERCEL_PROJECT_PRODUCTION_URL:env.VERCEL_PROJECT_PRODUCTION_URL}))wrong.push('NEXT_PUBLIC_APP_URL');
+ return 'Not sending · fix '+wrong.join(', ')+', then redeploy';
+}
+
 export function greenCardUpload(chatId:string,number:string,caption:string,bytes:Uint8Array){
  const body=new FormData();
  body.set('chatId',chatId);

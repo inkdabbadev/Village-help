@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {greenCardUpload,greenConfiguration,greenDeliveryStatus,greenMessageId} from '../lib/green-api';
+import {greenCardUpload,greenConfiguration,greenDeliveryStatus,greenMessageId,greenProblem} from '../lib/green-api';
 
 const settings={
  WHATSAPP_DELIVERY_MODE:'green',
@@ -24,6 +24,16 @@ test('GREEN API builds requests only for a valid instance host and HTTPS Passpor
  assert.equal(greenConfiguration({...settings,NEXT_PUBLIC_APP_URL:'http://village.example'}),null);
  assert.equal(greenConfiguration({...settings,GREEN_API_INSTANCE_TOKEN:''}),null);
  assert.equal(greenConfiguration({...settings,WHATSAPP_DELIVERY_MODE:'manual'}),null);
+});
+
+test('HQ names the setting that stops WhatsApp, without showing its value',()=>{
+ assert.equal(greenProblem(settings),null);
+ assert.match(greenProblem({...settings,WHATSAPP_DELIVERY_MODE:undefined})!,/WHATSAPP_DELIVERY_MODE/);
+ for(const key of ['GREEN_API_URL','GREEN_API_INSTANCE_ID','GREEN_API_INSTANCE_TOKEN','NEXT_PUBLIC_APP_URL'])
+  assert.equal(greenProblem({...settings,[key]:''}),'Not sending · fix '+key+', then redeploy');
+ const text=greenProblem({...settings,GREEN_API_MEDIA_URL:'https://wrong.example',GREEN_API_INSTANCE_TOKEN:'"secret value"'})!;
+ assert.match(text,/GREEN_API_MEDIA_URL, GREEN_API_INSTANCE_TOKEN/);
+ assert.doesNotMatch(text,/wrong|secret/);
 });
 
 test('GREEN API attaches the crew PNG to the recipient chat with a Passport caption',async()=>{

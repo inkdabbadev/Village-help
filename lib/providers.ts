@@ -1,10 +1,10 @@
 import {bucket,supabase,rpc,remove} from './db';
 import {cloudEnabled,getCrewById,templateName,whatsappEnabled} from './crew';
-import {greenCardUpload,greenConfiguration,greenMessageId} from './green-api';
+import {greenCardUpload,greenConfiguration,greenMessageId,greenProblem} from './green-api';
 import {prepareCard} from './cards';
 import {hash,managementToken} from './security';
 import {dateKey,timeLabel,dayLabel,slotLabel,zone,type Crew} from './domain';
-import {calendarReady,googleAuthConfigured,googleRequestHeaders,sheetsReady} from './google-auth';
+import {calendarReady,googleAuthConfigured,googleProblem,googleRequestHeaders,sheetsReady} from './google-auth';
 
 type RawBooking={id:string;number:number;volunteer_id:string;mission_id:string;location_id:string;start_at:string|null;end_at:string|null;status:string;created_at:string;calendar_generation:number};
 type RawVolunteer={id:string;number:number;name:string;phone:string;designation:string;active:boolean;deleted:boolean;created_at:string;token_hash:string};
@@ -20,7 +20,9 @@ class ProviderError extends Error {
  constructor(message:string,public status=0,public terminal=false){super(message);}
 }
 async function googleFetch(url:string,options:RequestInit={}){
- const headers=await googleRequestHeaders();
+ const problem=googleProblem();
+ if(problem)throw new ProviderError(problem,0,true);
+ const headers=await googleRequestHeaders().catch(()=>{throw new ProviderError('Google refused the sign-in. Check the service account settings.');});
  const response=await fetch(url,{...options,cache:'no-store',headers:{Authorization:headers.get('authorization')||'','Content-Type':'application/json'},signal:AbortSignal.timeout(12000)});
  return response;
 }
@@ -295,7 +297,7 @@ export async function checkProviderHealth(locations:string[]) {
  const green=greenConfiguration();
  const probe=async(read:()=>Promise<boolean>)=>{
   try{return await read()?'Connected':'Access or configuration needs attention';}
-  catch{return 'Connection could not be verified';}
+  catch(error){return error instanceof ProviderError?error.message:'Connection could not be verified';}
  };
  const [database,storage,sheets,whatsapp,templates,...calendars]=await Promise.all([
   probe(async()=>Boolean(await rpc('village_catalogue'))),
@@ -305,7 +307,7 @@ export async function checkProviderHealth(locations:string[]) {
    const result=await fetch(green.endpoint('getStateInstance'),{cache:'no-store',signal:AbortSignal.timeout(10000),redirect:'error'});
    return result.ok&&(await result.json()).stateInstance==='authorized';
   }):cloudEnabled()?probe(async()=>(await fetch(graph()+'?fields=id',{headers:metaHeaders(),signal:AbortSignal.timeout(10000)})).ok):
-   env.WHATSAPP_DELIVERY_MODE==='green'?'GREEN API configuration is incomplete':'Manual delivery',
+   greenProblem()!,
   green?'Crew card images and private Passport links':cloudEnabled()&&env.WHATSAPP_BUSINESS_ACCOUNT_ID?(async()=>{
    try{
     const q=new URLSearchParams({name:templateName('booking')!,fields:'name,status,language'});

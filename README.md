@@ -78,6 +78,22 @@ Keep the organization policy in place. Set `GOOGLE_AUTH_MODE=adc` to use Applica
 
 4. Restart the local app and use **Moving HQ → Integrations → Check connections**. For hosted sync, supply Application Default Credentials from a Google Cloud runtime identity or Workload Identity Federation with the appropriate service-account permissions. The local sign-in is for development. [Google’s service-account impersonation guide](https://docs.cloud.google.com/docs/authentication/use-service-account-impersonation)
 
+#### Google Sheets on Vercel, without a key file
+
+`adc` cannot work on Vercel, because the sign-in lives on your computer. Use Workload Identity Federation there. Run these once in PowerShell, signed in to `gcloud` as an owner of the project. Replace the first four values. `TEAM` is the name after `vercel.com/` in your project's address, and `VERCEL` is the project name.
+
+```powershell
+$TEAM="your-vercel-team"; $VERCEL="your-vercel-project"; $GCP="your-google-project-id"; $EMAIL="village-hq-sheets@your-google-project-id.iam.gserviceaccount.com"
+$NUM=gcloud projects describe $GCP --format="value(projectNumber)"
+gcloud services enable sts.googleapis.com iamcredentials.googleapis.com sheets.googleapis.com --project $GCP
+gcloud iam workload-identity-pools create vercel --location=global --project $GCP
+gcloud iam workload-identity-pools providers create-oidc vercel --location=global --project $GCP --workload-identity-pool=vercel --issuer-uri="https://oidc.vercel.com/$TEAM" --allowed-audiences="https://vercel.com/$TEAM" --attribute-mapping="google.subject=assertion.sub"
+gcloud iam service-accounts add-iam-policy-binding $EMAIL --project $GCP --role=roles/iam.workloadIdentityUser --member="principal://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/vercel/subject/owner:${TEAM}:project:${VERCEL}:environment:production"
+"projects/$NUM/locations/global/workloadIdentityPools/vercel/providers/vercel"
+```
+
+In Vercel, set `GOOGLE_AUTH_MODE=vercel`, `GOOGLE_SERVICE_ACCOUNT_EMAIL` to the service account, and `GOOGLE_WORKLOAD_PROVIDER` to the last line printed. Check that the project's OIDC setting uses the **Team** issuer, then redeploy. The service account still needs **Editor** access to the spreadsheet. [Vercel's Google Cloud guide](https://vercel.com/docs/oidc/gcp)
+
 If your organization already permits a dedicated service-account key, leave `GOOGLE_AUTH_MODE` blank and set `GOOGLE_SERVICE_ACCOUNT_EMAIL` and `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`. The private key accepts real line breaks or literal escaped newlines.
 
 ### Google Calendar
@@ -89,7 +105,7 @@ Enable the Calendar API for the same service account. Create a private calendar 
 1. Create an instance and scan its QR code in WhatsApp under **Linked devices → Link a device**. Copy `apiUrl`, `idInstance` and `apiTokenInstance` from the instance page. [GREEN API setup](https://green-api.com/en/docs/before-start/)
 2. Set `WHATSAPP_DELIVERY_MODE=green` in your host’s environment. Put the three instance values in `GREEN_API_URL`, `GREEN_API_INSTANCE_ID` and `GREEN_API_INSTANCE_TOKEN`. Set `GREEN_API_MEDIA_URL` to the console’s `mediaUrl` if provided. Set `NEXT_PUBLIC_APP_URL` to your deployed HTTPS site. Nothing is sent while it is blank, except on Vercel, where the production address is used instead. Keep the instance token in server-side environment variables.
 3. For delivery receipts, generate a separate `GREEN_API_WEBHOOK_TOKEN`. Set the webhook URL in GREEN API to your HTTPS site followed by `/api/whatsapp/green/webhook`. Set the Webhook URL Token to `Bearer <your GREEN_API_WEBHOOK_TOKEN>`. Enable notifications for outgoing statuses and messages sent from the API and phone. [Webhook setup](https://green-api.com/en/docs/api/receiving/technology-webhook-endpoint/) · [Outgoing statuses](https://green-api.com/en/docs/api/receiving/notifications-format/outgoing-message/OutgoingMessageStatus/)
-4. Redeploy. In **Moving HQ → Connections**, use **Check connections**. Everyone who joins is then sent their Crew ID card, their timings and their private Passport link, right after they register. If they add a portrait, the card waits up to 30 seconds for it. One message covers the whole sign-up, however many timings it has. This needs migration `202612160013_send_id_card.sql`. Reminders, changes and cards for later bookings go only to people who ticked the updates box. Keep the job runner active, since it retries anything the first attempt missed. If a card is refused, an admin can send it again from the booking’s details. The Developer plan is limited to three chats. [GREEN API plans](https://green-api.com/en/docs/about-tariffs/)
+4. Redeploy. In **Moving HQ → Connections**, use **Check connections**. Everyone who joins is then sent their Crew ID card, their timings and their private Passport link, right after they register. If they add a portrait, the card waits up to 30 seconds for it. A portrait that arrives later sends the card once more, with the portrait on it. One message covers the whole sign-up, however many timings it has. This needs migrations `202612160013_send_id_card.sql` and `202612170014_photo_card.sql`. Reminders, changes and cards for later bookings go only to people who ticked the updates box. Keep the job runner active, since it retries anything the first attempt missed. If a card is refused, an admin can send it again from the booking’s details. The Developer plan is limited to three chats. [GREEN API plans](https://green-api.com/en/docs/about-tariffs/)
 
 ### WhatsApp Cloud API and template approval
 
