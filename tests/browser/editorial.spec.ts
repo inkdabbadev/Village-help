@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {dayLabel,timeLabel} from '../../lib/domain';
+import {dayLabel,dayPart,timeLabel} from '../../lib/domain';
 import {randomUUID} from 'node:crypto';
 
 test('mobile booking recovers from a real conflict and keeps note consent separate',async({page,request},info)=>{
@@ -12,10 +12,10 @@ test('mobile booking recovers from a real conflict and keeps note consent separa
  }
  await page.goto('/');
  await page.getByRole('button',{name:/Senior Box Engineer/}).click();
- await page.getByRole('link',{name:'Find my crew timings'}).click();
- await page.getByRole('button',{name:'Choose my timings'}).click();
- await page.getByRole('button',{name:dayLabel(start),exact:true}).click();
+ await page.getByRole('button',{name:'Find my crew timings'}).click();
+ await page.getByRole('button',{name:dayLabel(start,true),exact:true}).click();
  await page.getByRole('button',{name:'30 min',exact:true}).click();
+ await page.getByRole('button',{name:new RegExp('^'+dayPart(start))}).click();
  await page.getByRole('button',{name:timeLabel(start)+' 1 spot',exact:true}).click();
  await page.getByRole('button',{name:'Count me in'}).click();
  await page.getByLabel('Display name').fill('A friend with bubble wrap');
@@ -28,6 +28,8 @@ test('mobile booking recovers from a real conflict and keeps note consent separa
  expect(competitor.ok()).toBeTruthy();
  await page.getByRole('button',{name:/showing up/}).click();
  await expect(page.getByRole('alert').filter({hasText:'just filled up'})).toBeVisible();
+ await page.getByRole('button',{name:dayLabel(second,true),exact:true}).click();
+ await page.getByRole('button',{name:new RegExp('^'+dayPart(second))}).click();
  await page.getByRole('button',{name:timeLabel(second)+' 1 spot',exact:true}).click();
  await page.getByRole('button',{name:'Count me in'}).click();
  await expect(page.getByLabel('Display name')).toHaveValue('A friend with bubble wrap');

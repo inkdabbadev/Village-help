@@ -1,0 +1,45 @@
+/* The desk, the envelope and the sheet. letter-scene.ts draws the moving parts on the canvas;
+   these styles own the finished, selectable letter and the flat fallback envelope. */
+.letter-band{position:relative;overflow:clip;color:var(--cream);background:var(--linen),
+ radial-gradient(ellipse 75% 60% at 34% 24%,#4a629c 0,transparent 72%),
+#24345a}
+.letter-canvas{position:absolute;inset:0 auto auto 0;width:100%;height:100%;pointer-events:none;z-index:2}
+.letter-band[data-phase=open] .letter-canvas{opacity:0;transition:opacity .25s .12s}
+.letter-desk{height:clamp(740px,100svh,1000px);position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:40px var(--gutter) 34px}
+.letter-call{font:400 clamp(2.7rem,5.4vw,5.6rem)/1.06 var(--show);text-align:center;transition:opacity .5s,transform .7s cubic-bezier(.3,0,.2,1);text-wrap:balance}
+.envelope-trigger{display:grid;justify-items:center;gap:34px;border:0;background:none;padding:0;color:inherit;border-radius:20px;width:min(540px,100%);transition:opacity .3s}
+.envelope-slot{display:block;width:min(460px,100%);aspect-ratio:1/.7}
+.flat-envelope{display:block;position:relative;height:100%;background:var(--linen),linear-gradient(150deg,#f5e2b9,#e6ca94);box-shadow:0 24px 40px -14px #070d1c99;rotate:-3deg;overflow:hidden}
+.letter-band[data-lit=true] .flat-envelope{visibility:hidden}
+.flat-flap{position:absolute;inset:0 0 34%;background:var(--linen),#f3dfb6;clip-path:polygon(0 0,100% 0,50% 100%);filter:brightness(1.02)}
+.flat-envelope:before{content:'';position:absolute;inset:0 0 33%;background:#a9814a;clip-path:polygon(0 0,100% 0,50% 100%);translate:0 5px;opacity:.5}
+.flat-seal{position:absolute;left:50%;top:56%;translate:-50% -50%;display:grid;place-items:center;width:15%;aspect-ratio:1;border-radius:48% 52% 49% 51%;color:#d9614f;background:#a3281f;box-shadow:inset 0 2px 5px #e0796a,0 4px 8px #40201a80}
+.envelope-action{display:inline-flex;align-items:center;gap:12px;min-height:58px;padding:14px 28px;border-radius:999px;background:var(--linen),var(--cream);color:var(--ink);font-weight:700;font-size:1.1875rem;transition:background .25s,transform .35s cubic-bezier(.2,1.4,.4,1)}
+.envelope-trigger:hover .envelope-action{background:var(--linen),#ffc271;transform:translateY(-3px)}
+.letter-band:not([data-phase=closed]) .envelope-action{opacity:0}
+.letter-band:not([data-phase=closed]) .letter-call{opacity:0;transform:translateY(-40px)}
+.letter-band:not([data-phase=closed]) .letter-desk{pointer-events:none}
+.letter-band[data-phase=open] .envelope-trigger{visibility:hidden}
+
+.letter-reveal{position:absolute;inset:0 0 auto;min-height:100svh;padding:40px var(--gutter) 34px;display:grid;justify-items:center;align-content:center;gap:28px;visibility:hidden}
+.letter-band:not([data-phase=closed]) .letter-reveal{position:relative}
+.letter-band:not([data-phase=closed]) .letter-desk{position:absolute;inset:0 0 auto}
+.letter-band[data-phase=open] .letter-reveal{visibility:visible;z-index:3}
+/* One sheet, one view: the ask on the left, the why on the right. */
+.letter-sheet{--hand:clamp(1.5rem,min(2.15vw,3.5svh),2rem);position:relative;width:min(1120px,100%);display:grid;grid-template-columns:5fr 7fr;gap:0 clamp(40px,5vw,76px);padding:clamp(36px,6svh,64px) clamp(40px,5vw,76px) clamp(30px,5svh,52px);background:var(--linen),#fffaf0;color:#263a66;font:500 var(--hand)/1.34 'Caveat',cursive;box-shadow:0 2px 3px #070d1c40,-16px 30px 46px -8px #070d1c80;outline:none}
+.letter-sheet :is(p,h2,blockquote){margin:0}
+.letter-sheet p+p{margin-top:.62em}
+.letter-sheet h2{font:700 2.7em/.95 'Caveat',cursive;letter-spacing:0;color:#263a66;margin-bottom:.5em;max-width:none}
+.letter-sheet blockquote{font:700 2.05em/1 'Caveat',cursive;color:#b5392a;margin-top:.55em}
+.letter-sheet .signature{font:700 2.05em/1 'Caveat',cursive;margin-top:.42em}
+.letter-band .fold-button{background:transparent;color:var(--cream);border-color:#ffffff70}
+.letter-band .fold-button:hover{background:var(--linen),var(--cream);color:var(--ink)}
+/* Without WebGL the sheet still arrives, it just skips the theatre. */
+.letter-band[data-lit=false][data-phase=open] .letter-sheet{animation:sheet-arrives .7s cubic-bezier(.2,.8,.2,1)}
+@keyframes sheet-arrives{from{opacity:0;transform:perspective(1400px) translateY(60px) rotateX(-24deg)}}
+@media(max-width:860px){
+ .letter-desk{height:clamp(640px,92svh,820px);padding-inline:20px}
+ .letter-reveal{padding:56px 16px 50px;align-content:start}
+ .letter-sheet{--hand:1.75rem;grid-template-columns:1fr;gap:.9em;padding:44px 28px 46px}
+}
+@media(prefers-reduced-motion:reduce){.letter-band *{animation:none!important;transition:none!important}}

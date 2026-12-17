@@ -1,7 +1,8 @@
 import type {Metadata} from 'next';
 import {demo,rpc} from '@/lib/db';
 import {staff} from '@/lib/security';
-import {cloudEnabled,notificationTypes,templateName} from '@/lib/crew';
+import {cloudEnabled,notificationEnabled,notificationTypes} from '@/lib/crew';
+import {greenConfiguration} from '@/lib/green-api';
 import {calendarReady,sheetsReady} from '@/lib/google-auth';
 import type {Catalogue} from '@/lib/domain';
 import type {HQData} from '@/lib/hq';
@@ -18,8 +19,8 @@ export default async function HQ(){
   storage:demo?'Local filesystem preview':'Private Supabase bucket configured',
   sheets:!demo&&sheetsReady()?'Configured · check connection':'Unconfigured',
   calendar:!demo&&calendarReady()?'Configured · check connection':'Unconfigured',
-  whatsapp:!demo&&cloudEnabled()?'Configured · provider approval required':'Manual delivery',
+  whatsapp:!demo&&greenConfiguration()?'GREEN API configured':!demo&&cloudEnabled()?'Meta Cloud configured':'Manual delivery',
  }:undefined;
  const catalogue={...all,demo};
- return <Dashboard initial={data} catalogue={catalogue} health={health} notifications={actor.admin&&!demo&&cloudEnabled()?notificationTypes.filter(k=>Boolean(templateName(k))):[]}/>;
+ return <Dashboard initial={data} catalogue={catalogue} health={health} notifications={actor.admin&&!demo?notificationTypes.filter(notificationEnabled):[]}/>;
 }

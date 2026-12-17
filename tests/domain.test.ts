@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calStamp,contiguousSlots,dateKey,dayLabel,primaryBooking,timeLabel,type Booking,type Slot} from '../lib/domain';
+import {calStamp,contiguousSlots,dateKey,dayLabel,dayPart,primaryBooking,timeLabel,type Booking,type Slot} from '../lib/domain';
 import {phone} from '../lib/crew';
 
 test('IST labels and calendar export are consistent across midnight UTC',()=>{
@@ -30,4 +30,9 @@ test('passes promote the next active booking',()=>{
   {...base,id:'next',start:'2026-12-14T10:00:00Z',end:'2026-12-14T10:30:00Z',status:'confirmed'}
  ];
  assert.equal(primaryBooking(bookings,Date.parse('2026-12-12T10:00:00Z'))?.id,'next');
+});
+
+test('time slots fall into the right part of the IST day',()=>{
+ assert.deepEqual(['00:00','04:30','05:00','11:30','12:00','16:30','17:00','23:30'].map(clock=>dayPart('2026-12-18T'+clock+':00+05:30')),
+  ['Late night','Late night','Morning','Morning','Afternoon','Afternoon','Evening','Evening']);
 });

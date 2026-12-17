@@ -1,15 +1,16 @@
 'use client';
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
-import {Clipboard, Download, MessageCircle, RefreshCw, Search} from 'lucide-react';
+import {Clipboard, Copy, MessageCircle, RefreshCw, Search, Trash2} from 'lucide-react';
 import {dateKey,dayLabel,slotLabel,timeLabel,type Catalogue} from '@/lib/domain';
-import {type HQData,type StaffBooking,type StaffLocation,timeInput,toIST} from '@/lib/hq';
+import {crewMembers,doubleEntries,type CrewMember,type HQData,type StaffBooking,type StaffLocation,timeInput,toIST} from '@/lib/hq';
+import {CrewDirectory,CrewPhoto,DeleteCrew,DoubleEntries} from './crew-records';
 import {Boxu} from './brand';
 import {Scanner} from './scanner';
 
 export function SignIn(){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
- return <main className="wrap flow hq-login"><Boxu/><h1>MOVING HQ<span className="red">.</span></h1>
+ return <main className="wrap flow hq-login"><Boxu/><h1>Moving HQ<span className="red">.</span></h1>
  <p>Sign in with your assigned staff account.</p>
  <form className="fields" onSubmit={async event=>{
   event.preventDefault();setBusy(true);setError('');
@@ -35,16 +36,19 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
  const [desk,setDesk]=useState(initial.locations.length===1?initial.locations[0].id:'');
  const [notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [crewSearch,setCrewSearch]=useState('');
+ const [leaving,setLeaving]=useState<CrewMember|null>(null),[leaveError,setLeaveError]=useState('');
  const [checkedHealth,setCheckedHealth]=useState<Record<string,string>|null>(null);
  const [now,setNow]=useState(()=>Date.now());
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
+ useEffect(()=>{if(selected)document.querySelector('.staff-detail')?.scrollIntoView({block:'start'});},[selected]);
  const booking=data.bookings.find(b=>b.id===selected);
  const staffTabs=data.admin?tabs:['Master calendar','Attendance desk'];
  const displayedMissions=data.missions.filter(m=>!loc||m.location_id===loc);
  const upcoming=data.bookings.filter(b=>active(b)&&b.start&&Date.parse(b.start)>now);
  const nextDays=cal.days.filter(d=>d>=day).slice(0,3);
  const filtered=data.bookings.filter(b=>(!loc||b.locationId===loc)&&(!mission||b.missionId===mission)&&(!status||b.status===status)&&(!b.start||(view==='day'?dateKey(b.start)===day:view==='three'?nextDays.includes(dateKey(b.start)):true)));
- const crew=[...new Map(data.bookings.map(b=>[b.crewId,b])).values()].filter(b=>(b.name+' '+b.crew+' '+b.designation).toLowerCase().includes(crewSearch.toLowerCase()));
+ const people=crewMembers(data.bookings),doubles=data.admin?doubleEntries(people):[];
+ const crew=people.filter(m=>(m.name+' '+m.crew+' '+m.designation+' '+(m.phone||'')).toLowerCase().includes(crewSearch.trim().toLowerCase()));
  const visibleLocations=data.locations.filter(l=>!loc||l.id===loc);
  const deskBookings=data.bookings.filter(b=>!desk||b.locationId===desk);
  async function reload(){
@@ -62,6 +66,19 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
   }catch(error){setNotice((error as Error).message||'We couldn’t save that change.');}
   finally{setBusy(false);}
  }
+ async function erase(member:CrewMember){
+  setBusy(true);setLeaveError('');setNotice('');
+  try{
+   const response=await fetch('/api/hq',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'erase',crew:member.id})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error);
+   setSelected(null);setLeaving(null);await reload();
+   setNotice(member.name+' ('+result.number+') was deleted.'+(result.files?'':' Their stored photo couldn’t be reached just now, so it’s queued for removal.'));
+   window.scrollTo({top:0,behavior:'smooth'});
+  }catch(error){setLeaveError((error as Error).message||'We couldn’t delete this person. Nothing was changed.');}
+  finally{setBusy(false);}
+ }
+ const open=(id:string)=>{setSelected(id);setDraft(false);};
+ const remove=(member:CrewMember)=>{setLeaveError('');setLeaving(member);};
  async function find(value:string,scan=false){
   setBusy(true);setNotice('');setSelected(null);setFoundIds([]);
   try{
@@ -93,15 +110,16 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
   return total+available.size/2;
  },0);
  return <main className="wrap flow hq">
-  <div className="pass-header"><div>{(cal.demo||!data.admin)&&<p className="eyebrow">{cal.demo?'LOCAL PREVIEW':'LOCATION CAPTAIN'}</p>}<h1>MOVING HQ<span className="red">.</span></h1></div>
+  <div className="pass-header"><div>{(cal.demo||!data.admin)&&<p className="eyebrow">{cal.demo?'Local preview':'Location captain'}</p>}<h1>Moving HQ<span className="red">.</span></h1></div>
   <div className="hq-actions"><button className="plain-link" onClick={()=>{void reload();}}><RefreshCw size={16}/> Refresh</button>{!cal.demo&&<button className="plain-link" onClick={async()=>{await fetch('/api/hq/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"logout":true}'});window.location.reload();}}>Sign out</button>}</div></div>
-  <nav className="location-tabs hq-tabs" aria-label="Moving HQ sections">{staffTabs.map(label=><button key={label} aria-pressed={label===tab} onClick={()=>{setTab(label);setSelected(null);setNotice('');setDraft(false);}}>{label}</button>)}{data.admin&&<Link className="button outline" href="/hq/guestbook">Guestbook</Link>}</nav>
+  <nav className="location-tabs hq-tabs" aria-label="Moving HQ sections">{staffTabs.map(label=><button key={label} aria-pressed={label===tab} onClick={()=>{setTab(label);setSelected(null);setNotice('');setDraft(false);}}>{label}{label==='Crew directory'&&doubles.length>0&&<span className="tab-count">{doubles.length}<span className="sr-only"> possible double entries</span></span>}</button>)}{data.admin&&<><Link className="button outline" href="/hq/guestbook">Guestbook</Link><Link className="button outline" href="/hq/aftermove">Aftermove</Link></>}</nav>
   {notice&&<p className="callout" role="status">{notice}</p>}
   {tab==='Overview'&&<><div className="metrics">{[
-  ['Friends registered',crew.filter(b=>b.active).length],['Upcoming arrivals',upcoming.length],['On site now',data.bookings.filter(b=>b.status==='checked_in').length],
+  ['Friends registered',people.filter(m=>m.active).length],['Upcoming arrivals',upcoming.length],['On site now',data.bookings.filter(b=>b.status==='checked_in').length],
   ['Confirmed hours',data.bookings.filter(active).reduce((n,b)=>n+duration(b.start,b.end),0)],['Open location-hours',capacityHours],
   ['Missions needing help',data.missions.filter(m=>m.urgent&&!m.completed).length],['Completed missions',data.missions.filter(m=>m.completed).length]
   ].map(([label,total])=><div key={label}><strong>{total}</strong><span>{label}</span></div>)}</div>
+  {doubles.length>0&&<button className="doubles-alert" onClick={()=>{setTab('Crew directory');setCrewSearch('');}}><Copy size={24}/><span><strong>{doubles.length===1?'Someone may have joined twice':doubles.length+' people may have joined twice'}</strong><span>{doubles.slice(0,3).map(d=>d.members[0].name).join(', ')}{doubles.length>3?' and others':''}</span></span><span>Review</span></button>}
   <h2>Upcoming arrivals</h2><BookingList rows={upcoming.slice(0,8)} pick={id=>{setSelected(id);setDraft(false);}}/></>}
   {tab==='Master calendar'&&<>
   <div className="staff-filters">
@@ -121,12 +139,9 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
   <div className={view==='agenda'?'agenda':'agenda mobile-agenda'}>{visibleLocations.map(l=><section key={l.id}><h3>{l.name}</h3><BookingList rows={filtered.filter(b=>b.locationId===l.id)} pick={id=>{setSelected(id);setDraft(false);}}/></section>)}</div>
   {view!=='agenda'&&filtered.some(b=>!b.start)&&<div className="desktop-flex"><h3>Flexible remote bookings</h3><BookingList rows={filtered.filter(b=>!b.start)} pick={setSelected}/></div>}
   </>}
-  {tab==='Crew directory'&&<><label className="staff-field lookup-label">Search crew<input type="search" placeholder="Name, designation or crew number" value={crewSearch} onChange={e=>setCrewSearch(e.target.value)}/></label>
-  <div className="crew-grid">{crew.map(b=><article className="summary-ticket crew-entry" key={b.crewId}><CrewPhoto b={b}/><div><p className="eyebrow">{b.crew} {b.active?'':'· INACTIVE'}</p><h3>{b.name}</h3><p>{b.designation}</p></div><div className="ticket-links">
-   <button className="plain-link" onClick={()=>{setSelected(b.id);setDraft(false);}}>View profile and bookings</button>
-   <a className="plain-link" href={'/api/card?variant=pass&crew='+b.crewId}><Download size={16}/> Crew pass</a>
-   {b.phone&&<a className="plain-link" href={'https://wa.me/'+b.phone.replace(/\D/g,'')} target="_blank" rel="noreferrer"><MessageCircle size={16}/> WhatsApp</a>}
-  </div></article>)}</div>{!crew.length&&<p>No crew members match this search.</p>}</>}
+  {tab==='Crew directory'&&<><label className="staff-field lookup-label">Search crew<input type="search" placeholder="Name, phone or crew number" value={crewSearch} onChange={e=>setCrewSearch(e.target.value)}/></label>
+  {data.admin&&!crewSearch&&<DoubleEntries groups={doubles} pick={open} remove={remove}/>}
+  <h2>{crewSearch?'Matches':'Everyone'}</h2><CrewDirectory people={crew} pick={open} remove={remove}/></>}
   {tab==='Attendance desk'&&<div className="flow-grid"><div><label className="staff-field lookup-label">Location desk<select value={desk} onChange={e=>{setDesk(e.target.value);setSelected(null);setFoundIds(null);}}>
    <option value="">All assigned locations</option>{data.locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
    <Scanner onRead={v=>{void find(v,true);}}/><form className="ticket-links" onSubmit={e=>{e.preventDefault();void find(lookup);}}>
@@ -185,13 +200,13 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
     <a className="plain-link" href={'/api/card?variant=pass&refresh=1&crew='+booking.crewId}>Regenerate and download</a>
     {booking.photo&&<button className="plain-link" disabled={busy} onClick={()=>action({action:'photo',crew:booking.crewId},'Remove this photo from the private register and crew cards?')}>Remove photo</button>}
     {booking.active&&<button className="plain-link" disabled={busy} onClick={()=>action({action:'deactivate',crew:booking.crewId},'Deactivate this profile and cancel its active bookings?')}>Deactivate profile</button>}
-    <button className="plain-link red" disabled={busy} onClick={()=>action({action:'delete',crew:booking.crewId},'Delete this crew member’s personal data and cancel active bookings?')}>Delete personal data</button>
+    <button className="button danger" disabled={busy} onClick={()=>remove(people.find(m=>m.id===booking.crewId)!)}><Trash2 size={18}/> Delete crew member</button>
    </div>}
    {data.admin&&notifications.length>0&&<form className="capacity-row" onSubmit={e=>{
     e.preventDefault();
     const notification=String(new FormData(e.currentTarget).get('notification'));
     const reviewed=booking.messages[notification]==='uncertain';
-    void action({action:'notify',booking:booking.id,notification,reviewed},reviewed?'Queue another notification only if you checked the previous delivery in Meta. Continue?':'Queue this WhatsApp notification for '+booking.name+'?');
+    void action({action:'notify',booking:booking.id,notification,reviewed},reviewed?'Queue another notification only if you checked the previous delivery with your WhatsApp provider. Continue?':'Queue this WhatsApp notification for '+booking.name+'?');
    }}>
    <label className="staff-field">WhatsApp notification<select name="notification">{notifications.map(n=><option key={n} value={n}>{messageLabels[n]}{booking.messages[n]?' · '+booking.messages[n].replaceAll('_',' '):''}</option>)}</select></label>
    <button className="button outline" disabled={busy}>Queue message</button></form>}
@@ -199,6 +214,7 @@ export function Dashboard({initial,catalogue,health,notifications}:{initial:HQDa
    {draft&&<div className="crew-grid"><TimeEditor key={booking.id+'-attend'} booking={booking} busy={busy} onSubmit={action}/>
     {data.admin&&booking.status==='confirmed'&&<TimeEditor key={booking.id+'-reserve'} booking={booking} missions={data.missions} busy={busy} onSubmit={action}/>}</div>}
   </div>}
+  {leaving&&<DeleteCrew key={leaving.id} member={leaving} busy={busy} error={leaveError} close={()=>setLeaving(null)} confirm={()=>void erase(leaving)}/>}
  </main>;
 }
 
@@ -220,12 +236,6 @@ function LocationEditor({location:l,busy,submit}:{location:StaffLocation;busy:bo
  </form></details>;
 }
 
-function CrewPhoto({b}:{b:StaffBooking}){
- return b.photo?
- // eslint-disable-next-line @next/next/no-img-element
- <img className="crew-photo" src={'/api/hq?photo='+b.id} alt={'Portrait of '+b.name}/>
- :<Boxu className="crew-photo"/>;
-}
 function BookingList({rows,pick}:{rows:StaffBooking[];pick:(id:string)=>void}){
  return rows.length?<ul className="staff-list">{rows.map(b=><li key={b.id}><button className="staff-booking" style={{'--accent':b.color} as React.CSSProperties} onClick={()=>pick(b.id)}><strong>{b.name} · {b.mission}</strong><span>{slotLabel(b.start,b.end)} · {b.status.replaceAll('_',' ')}</span></button></li>)}</ul>:<p className="fine">No bookings to show.</p>;
 }

@@ -1,10 +1,10 @@
 import {expect,test,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import jsQR from 'jsqr';
+import {dayLabel,dayPart} from '../../lib/domain';
 
 async function chooseCrew(page:Page,role:RegExp,place?:string){
  await page.getByRole('button',{name:role}).click();
- await page.getByRole('link',{name:'Find my crew timings'}).click();
  if(place){
   await page.locator('.destination').filter({has:page.getByRole('heading',{name:place,exact:true})})
    .getByRole('button',{name:'Choose my timings'}).click();
@@ -25,18 +25,19 @@ test('mobile-first reservation, private PNG, story PNG, calendar and QR desk',as
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(await page.evaluate(()=>innerWidth));
  await expect(page.getByText('“Machi, you just have to ask.”')).toBeAttached();
  await chooseCrew(page,/Senior Box Engineer/,'Old House');
- const day=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short'}).format(start);
+ const day=dayLabel(start.toISOString(),true);
  await page.getByRole('button',{name:day,exact:true}).click();
  await page.getByRole('button',{name:'30 min',exact:true}).click();
+ await page.getByRole('button',{name:new RegExp('^'+dayPart(start.toISOString()))}).click();
  const clock=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true}).format(start);
  await page.getByRole('button',{name:new RegExp(clock+' Help needed','i')}).click();
  await page.getByRole('button',{name:'Count me in'}).click();
  await page.getByLabel('Display name').fill('A Friend With A Very Long Name Who Came To Help '+info.project.name);
  await page.getByLabel('WhatsApp number').fill(info.project.name==='mobile'?'+1 415 555 2671':'+91 98765 43210');
  await page.getByRole('button',{name:'Preview crew pass'}).click();
- await expect(page.getByRole('heading',{name:'SAY CARDBOARD!'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Say cardboard!'})).toBeVisible();
  if(info.project.name==='mobile'){
-  await page.evaluate(()=>{Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Denied','NotAllowedError'))});});
+  await page.evaluate(()=>{Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>Promise.reject(new DOMException('Denied','NotAllowedError'))}});});
   await page.getByRole('button',{name:'Open camera'}).click();
   await expect(page.getByRole('alert').filter({hasText:'Camera unavailable'})).toBeVisible();
  }
@@ -81,7 +82,7 @@ test('mobile-first reservation, private PNG, story PNG, calendar and QR desk',as
  expect((await request.get('/api/hq?desk=b&scan='+encodeURIComponent(qr!.data))).status()).toBe(404);
  expect((await request.get('/api/hq?scan='+encodeURIComponent(qr!.data+'.forged'))).status()).toBe(400);
  await page.goto(link!);
- await expect(page.getByRole('heading',{name:/Your village schedule/i})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Village Passport/i})).toBeVisible();
  await page.getByRole('link',{name:'Add another time'}).click();
  await expect(page.getByRole('heading',{name:/When can I steal you/i})).toBeVisible();
 });
@@ -114,10 +115,11 @@ test('uploading and deleting a portrait updates the private pass',async({page,re
  expect((await (await request.get(story)).body()).equals(storyBefore)).toBe(true);
 });
 
-test('photo capture releases the camera and a failed photo upload leaves the booking saved',async({page},info)=>{
+test('photo capture releases the camera and a failed photo upload leaves the booking saved',async({page,browserName},info)=>{
  test.skip(info.project.name!=='mobile','Run the mobile camera path once.');
+ test.skip(browserName==='webkit','The WebKit test build cannot simulate a camera feed.');
  await page.addInitScript(()=>{
-  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
    const ctx=canvas.getContext('2d')!;ctx.fillStyle='#c43d30';ctx.fillRect(0,0,640,480);
    const feed=canvas.captureStream(12);const track=feed.getVideoTracks()[0];
@@ -125,7 +127,7 @@ test('photo capture releases the camera and a failed photo upload leaves the boo
    track.stop=()=>{document.documentElement.dataset.cameraStopped='true';stop();};
    const interval=setInterval(()=>{if(track.readyState==='ended'){clearInterval(interval);return;}ctx.fillRect(0,0,20,20);},90);
    return feed;
-  }});
+  }}});
  });
  await page.route('**/api/manage',route=>route.fulfill({status:503,body:'{}'}));
  await page.goto('/');

@@ -87,7 +87,7 @@ export function PhotoBooth({photo,setPhoto,share,setShare}:Props){
   release();setCamera(false);setPending(false);setCount(0);setError('');setOriginal(null);setPhoto(null);setShare(false);
  }
  return <div className="photo-booth">
- <div><h3>SAY CARDBOARD!</h3><p>No passport-photo seriousness required.</p></div>
+ <div><h3>Say cardboard!</h3><p>No passport-photo seriousness required.</p></div>
  <div className="viewfinder">
  {camera?<><video ref={video} autoPlay muted playsInline/><div className="frame-guide"/>{count>0&&<span className="count" aria-live="polite">{count}</span>}</>:source&&preview?
  // eslint-disable-next-line @next/next/no-img-element

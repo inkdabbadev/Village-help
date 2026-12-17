@@ -1,4 +1,4 @@
-﻿import Link from 'next/link';
+import Link from 'next/link';
 import {ArrowUpRight, PackageOpen, Heart, Star} from 'lucide-react';
 
 export function Boxu({className='',happy=false}:{className?:string;happy?:boolean}){
@@ -14,10 +14,10 @@ export function Boxu({className='',happy=false}:{className?:string;happy?:boolea
 
 export function Masthead(){
  return <header className="masthead"><div className="wrap mast-inner">
- <Link href="/" className="wordmark"><span className="brand-icon"><PackageOpen size={22} strokeWidth={2.4}/></span><span>THE VILLAGE CREW<span className="red">.</span></span></Link>
+ <Link href="/" className="wordmark"><span className="brand-icon"><PackageOpen size={22} strokeWidth={2.4}/></span><span>The Village Crew<span className="red">.</span></span></Link>
  <nav aria-label="Main navigation"><Link href="/#letter">The letter</Link><Link href="/#missions">The crew</Link><Link className="nav-hq" href="/hq">Moving HQ <ArrowUpRight size={14}/></Link></nav>
  </div></header>;
 }
 export function Footer(){
- return <footer className="foot"><div className="wrap foot-inner"><span><Star size={16} fill="currentColor"/> THE VILLAGE CREW.</span><span>Made for friends, with <Heart size={14} fill="currentColor"/> and packing tape.</span><Link href="/hq">Moving HQ <ArrowUpRight size={15}/></Link></div></footer>;
+ return <footer className="foot"><div className="wrap foot-inner"><span className="foot-mark"><Star size={16} fill="currentColor"/> The Village Crew.</span><Boxu happy className="foot-boxu"/><span>Made for friends, with <Heart size={14} fill="currentColor"/> and packing tape.</span><Link href="/hq">Moving HQ <ArrowUpRight size={15}/></Link></div></footer>;
 }

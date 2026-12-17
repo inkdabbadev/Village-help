@@ -1,6 +1,8 @@
 import {z} from 'zod';
-import {rpc} from '@/lib/db';
-import {cloudEnabled,notificationTypes,photoBytes,templateName} from '@/lib/crew';
+import {after} from 'next/server';
+import {DatabaseError,demo,removeCrewFiles,rpc} from '@/lib/db';
+import {processJobs} from '@/lib/providers';
+import {notificationEnabled,notificationTypes,photoBytes} from '@/lib/crew';
 import {fail,limitedJson,privateResponse,rate,readAttendance,sameOrigin,staff,uuidRE} from '@/lib/security';
 import type {HQData} from '@/lib/hq';
 
@@ -12,7 +14,7 @@ const basic=z.object({action:z.enum(['cancel','check_in','check_out','complete',
 const notify=z.object({action:z.literal('notify'),booking:z.uuid(),notification:z.enum(notificationTypes),reviewed:z.boolean().optional()});
 const timed=z.object({action:z.enum(['correct','reschedule']),booking:z.uuid(),start:time,end:time,mission:id.optional()});
 const schema=z.union([basic,notify,timed,
- z.object({action:z.enum(['photo','delete','deactivate']),crew:z.uuid()}),
+ z.object({action:z.enum(['photo','erase','deactivate']),crew:z.uuid()}),
  z.object({action:z.literal('retry')}),
  z.object({action:z.literal('capacity'),location:id,capacity}),
  z.object({action:z.literal('location'),location:id,name:z.string().trim().min(1).max(75),locality:z.string().max(150),
@@ -51,8 +53,27 @@ export async function POST(request:Request){
   if(!await rate(request,'staff_change',120))return Response.json({error:'Try again in a few minutes.'},{status:429});
   const input=schema.safeParse(await limitedJson(request,4000));
   if(!input.success)return Response.json({error:'Review the values and try again.'},{status:400});
-  if(input.data.action==='notify'&&(!actor.admin||!cloudEnabled()||!templateName(input.data.notification)))return Response.json({error:'This WhatsApp template is unavailable.'},{status:403});
+  if(input.data.action==='notify'&&(!actor.admin||!notificationEnabled(input.data.notification)))return Response.json({error:'This WhatsApp notification is unavailable.'},{status:403});
+  if(input.data.action==='erase')return await erase(actor.id,input.data.crew);
   await rpc('village_staff_action',{p_user:actor.id,p_body:input.data});
   return Response.json({ok:true});
  }catch(error){return fail(error);}
+}
+
+/* Deletes the person from the database first, then their stored files, then the mirrors. */
+async function erase(admin:string,crew:string){
+ let erased:{number:string;bookings:number;files:string[]};
+ try{erased=await rpc('village_erase_crew',{p_user:admin,p_id:crew});}
+ catch(error){
+  if(error instanceof DatabaseError&&['PGRST202','42883'].includes(error.code||''))
+   return Response.json({error:'Nothing was deleted. Run the new database migration (202612160011_erase_crew.sql) in Supabase first.'},{status:503});
+  throw error;
+ }
+ let files=true;
+ try{await removeCrewFiles(crew,erased.files);}
+ catch{files=false;console.error('Stored files for an erased profile are queued for removal.');}
+ if(!demo)after(async()=>{
+  try{await processJobs(6,'cleanup');}catch{console.error('Could not start the clean-up after an erased profile.');}
+ });
+ return Response.json({ok:true,number:erased.number,bookings:erased.bookings,files});
 }

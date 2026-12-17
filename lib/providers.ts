@@ -1,8 +1,9 @@
 import {bucket,supabase,rpc,remove} from './db';
-import {cloudEnabled,getCrewById,templateName} from './crew';
+import {cloudEnabled,getCrewById,templateName,whatsappEnabled} from './crew';
+import {greenCardUpload,greenConfiguration,greenMessageId} from './green-api';
 import {prepareCard} from './cards';
 import {hash,managementToken} from './security';
-import {dateKey,timeLabel,dayLabel,zone,type Crew} from './domain';
+import {dateKey,timeLabel,dayLabel,slotLabel,zone,type Crew} from './domain';
 import {calendarReady,googleAuthConfigured,googleRequestHeaders,sheetsReady} from './google-auth';
 
 type RawBooking={id:string;number:number;volunteer_id:string;mission_id:string;location_id:string;start_at:string|null;end_at:string|null;status:string;created_at:string;calendar_generation:number};
@@ -110,7 +111,14 @@ async function mirrorSheets(){
  if(error)throw error;
 }
 
+/* The booking behind this event has been erased, so the job carries the event itself. */
+async function eraseEvent(calendar:string,event:string){
+ const result=await googleFetch('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events/'+encodeURIComponent(event),{method:'DELETE'});
+ if(![404,410].includes(result.status))await checked(result,'Google Calendar');
+}
+
 async function syncCalendar(id:string){
+ if(id.startsWith('erase|')){const [,calendar,event]=id.split('|');return eraseEvent(calendar,event);}
  const b=await one<RawBooking>('vh_bookings','id',id);
  if(!b)return;
  const [v,m,l,previous]=await Promise.all([
@@ -141,14 +149,21 @@ async function syncCalendar(id:string){
  if(result.status===404&&existing)result=await create();
  if(result.status===409)result=await update();
  await checked(result,'Google Calendar');
- const {error}=await client().from('vh_calendar_sync').update({event_exists:true}).eq('booking_id',id).eq('event_id',deterministic);
+ const {data:linked,error}=await client().from('vh_calendar_sync').update({event_exists:true}).eq('booking_id',id).eq('event_id',deterministic).select('booking_id');
  if(error)throw error;
+ // Erased while the event was being written: take it straight back off the calendar.
+ if(!linked.length)return eraseEvent(current,deterministic);
  await rpc('village_queue',{p_kind:'sheets',p_subject:'register'});
 }
 
 const graph=()=> 'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID;
 const metaHeaders=()=>({Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN});
-const uncertain='Delivery uncertain. Check Meta before retrying.';
+const uncertain='Delivery uncertain. Check your WhatsApp provider before retrying.';
+const greenHeadings:Record<string,string>={
+ booking:'You’re part of the village!', reminder:'A reminder for your next crew timing',
+ instructions:'Your instructions for The Great Bhuvi Move', rescheduled:'Your crew timing has changed',
+ cancelled:'Your crew timing was cancelled', thanks:'Thanks for showing up for The Great Bhuvi Move!'
+};
 async function markWhatsApp(id:string,template:string,status:string){
  const {error}=await client().from('vh_whatsapp_messages').update({status,updated_at:new Date().toISOString()}).eq('booking_id',id).eq('template',template);
  if(error)throw error;
@@ -160,6 +175,55 @@ async function findManagement(v:RawVolunteer){
  return (data||[]).map(r=>managementToken(r.request_id)).find(t=>hash(t)===v.token_hash);
 }
 const notification=(subject:string)=>{const [id,kind='booking']=subject.split(':');return {id,kind};};
+async function canStillSend(id:string,kind:string){
+ if(await rpc<boolean>('village_whatsapp_allowed',{p_id:id,p_template:kind}))return true;
+ const {error}=await client().from('vh_whatsapp_messages').update({status:'suppressed',updated_at:new Date().toISOString()})
+  .eq('booking_id',id).eq('template',kind).eq('status','queued');
+ if(error)throw error;
+ return false;
+}
+
+/* The ID card goes out once per sign-up, so its message lists every timing. WhatsApp cuts captions at 1,024 characters. */
+export function cardTimings(crew:Crew){
+ const timings=crew.bookings.filter(b=>b.status==='confirmed').sort((a,b)=>(a.start||'9').localeCompare(b.start||'9'));
+ return [...timings.slice(0,6).map(b=>'• '+slotLabel(b.start,b.end)+' · '+b.mission+', '+b.location),
+  timings.length>6?'• and '+(timings.length-6)+' more in your Passport':null].filter(Boolean).join('\n');
+}
+
+async function sendWithGreen(green:NonNullable<ReturnType<typeof greenConfiguration>>,v:RawVolunteer,crew:Crew,booking:Crew['bookings'][number],kind:string){
+ const token=await findManagement(v);
+ if(!token)throw new ProviderError('Could not prepare the private Village Passport link.',0,true);
+ const message=[
+  'Hi '+v.name+'! '+greenHeadings[kind],
+  ...(kind==='booking'?['This is your crew ID card, '+crew.number+'. Keep it handy.','Your timings (IST):\n'+cardTimings(crew)]:[
+   crew.number+' · '+booking.mission+' · '+booking.location,
+   booking.start&&booking.end?dayLabel(booking.start,true)+' · '+timeLabel(booking.start)+'–'+timeLabel(booking.end)+' IST':'Flexible timing · coordinate with Bhuvi']),
+  kind==='instructions'?booking.instructions:null,
+  'Your private Village Passport: '+green.appOrigin+'/manage/'+token
+ ].filter(Boolean).join('\n\n');
+ const chatId=v.phone.replace(/^\+/,'')+'@c.us';
+ const image=kind==='booking'?await prepareCard({...crew,bookings:[booking]},'pass',booking.id):null;
+ const options=image
+  ?{body:greenCardUpload(chatId,crew.number,message,image.bytes)}
+  :{headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId,message,linkPreview:false})};
+ if(!await canStillSend(booking.id,kind))return;
+ try{
+  const response=await fetch(green.endpoint(image?'sendFileByUpload':'sendMessage'),{
+   ...options,method:'POST',signal:AbortSignal.timeout(18000),redirect:'error'
+  });
+  if(response.status>=500)throw new Error(uncertain);
+  if(response.status===429)throw new ProviderError('GREEN API rate limited delivery.',429);
+  if(!response.ok)throw new ProviderError('GREEN API rejected the notification (HTTP '+response.status+').',response.status,true);
+  const {idMessage}=await response.json();
+  if(typeof idMessage!=='string'||!idMessage||idMessage.length>200)throw new Error(uncertain);
+  await rpc('village_whatsapp_accept',{p_id:booking.id,p_provider:greenMessageId(green.instance,idMessage),p_template:kind});
+ }catch(error){
+  if(error instanceof ProviderError)throw error;
+  await markWhatsApp(booking.id,kind,'uncertain').catch(()=>{});
+  throw new ProviderError(uncertain,0,true);
+ }
+}
+
 async function sendWhatsApp(subject:string){
  const {id,kind}=notification(subject);
  const b=await one<RawBooking>('vh_bookings','id',id);
@@ -175,34 +239,31 @@ async function sendWhatsApp(subject:string){
   await rpc('village_queue',{p_kind:'sheets',p_subject:'register'});
   return;
  }
- const name=templateName(kind);
- if(!name)throw new ProviderError('Configure and approve the selected WhatsApp template.',0,true);
  const booking=crew.bookings.find(x=>x.id===id);
  if(!booking)return;
+ const green=greenConfiguration();
+ if(green)return sendWithGreen(green,v,crew,booking,kind);
+ const name=templateName(kind);
+ if(!name)throw new ProviderError('Configure and approve the selected WhatsApp template.',0,true);
  const ordered:Crew={...crew,bookings:[booking]};
  // Render the specific booking into the image delivered to WhatsApp, independent of the next-booking pass.
  const {bytes}=await prepareCard(ordered,'pass',booking.id);
  const form=new FormData();form.set('messaging_product','whatsapp');form.set('type','image/png');
  form.set('file',new Blob([new Uint8Array(bytes)],{type:'image/png'}),'village-crew.png');
+ const others=kind==='booking'?crew.bookings.filter(x=>x.status==='confirmed'&&x.id!==id).length:0;
  const media=await checked(await fetch(graph()+'/media',{method:'POST',headers:metaHeaders(),body:form,signal:AbortSignal.timeout(15000)}),'WhatsApp media') as {id?:string};
  if(!media.id)throw new ProviderError('WhatsApp media did not return a file ID.');
  const components:unknown[]=[
   {type:'header',parameters:[{type:'image',image:{id:media.id}}]},
   {type:'body',parameters:[v.name,crew.number,booking.mission,booking.location,b.start_at?dayLabel(b.start_at,true):'Flexible',
-   b.start_at&&b.end_at?timeLabel(b.start_at)+'–'+timeLabel(b.end_at):'To be coordinated'].map(text=>({type:'text',text}))}
+   b.start_at&&b.end_at?timeLabel(b.start_at)+'–'+timeLabel(b.end_at)+(others?' (+'+others+' more on your pass)':''):'To be coordinated'].map(text=>({type:'text',text}))}
  ];
  if(env.WHATSAPP_TEMPLATE_MANAGE_BUTTON==='1'){
   const token=await findManagement(v);
   if(!token)throw new ProviderError('Could not prepare the private management button.',0,true);
   components.push({type:'button',sub_type:'url',index:0,parameters:[{type:'text',text:token}]});
  }
- const still=await rpc<boolean>('village_whatsapp_allowed',{p_id:id,p_template:kind});
- if(!still) {
-  const {error}=await client().from('vh_whatsapp_messages').update({status:'suppressed',updated_at:new Date().toISOString()})
-   .eq('booking_id',id).eq('template',kind).eq('status','queued');
-  if(error)throw error;
-  return;
- }
+ if(!await canStillSend(id,kind))return;
  let provider:string|undefined;
  try{
   const response=await fetch(graph()+'/messages',{method:'POST',headers:{...metaHeaders(),'Content-Type':'application/json'},
@@ -231,6 +292,7 @@ async function storageCleanup(path:string){
 }
 
 export async function checkProviderHealth(locations:string[]) {
+ const green=greenConfiguration();
  const probe=async(read:()=>Promise<boolean>)=>{
   try{return await read()?'Connected':'Access or configuration needs attention';}
   catch{return 'Connection could not be verified';}
@@ -239,8 +301,12 @@ export async function checkProviderHealth(locations:string[]) {
   probe(async()=>Boolean(await rpc('village_catalogue'))),
   probe(async()=>{const {data,error}=await client().storage.getBucket(bucket);return !error&&data.public===false;}),
   sheetsReady()?probe(async()=>(await googleFetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(env.GOOGLE_SHEETS_SPREADSHEET_ID!)+'?fields=spreadsheetId')).ok):'Unconfigured',
-  cloudEnabled()?probe(async()=>(await fetch(graph()+'?fields=id',{headers:metaHeaders(),signal:AbortSignal.timeout(10000)})).ok):'Manual delivery',
-  cloudEnabled()&&env.WHATSAPP_BUSINESS_ACCOUNT_ID?(async()=>{
+  green?probe(async()=>{
+   const result=await fetch(green.endpoint('getStateInstance'),{cache:'no-store',signal:AbortSignal.timeout(10000),redirect:'error'});
+   return result.ok&&(await result.json()).stateInstance==='authorized';
+  }):cloudEnabled()?probe(async()=>(await fetch(graph()+'?fields=id',{headers:metaHeaders(),signal:AbortSignal.timeout(10000)})).ok):
+   env.WHATSAPP_DELIVERY_MODE==='green'?'GREEN API configuration is incomplete':'Manual delivery',
+  green?'Crew card images and private Passport links':cloudEnabled()&&env.WHATSAPP_BUSINESS_ACCOUNT_ID?(async()=>{
    try{
     const q=new URLSearchParams({name:templateName('booking')!,fields:'name,status,language'});
     const result=await fetch('https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_BUSINESS_ACCOUNT_ID+'/message_templates?'+q,
@@ -253,12 +319,12 @@ export async function checkProviderHealth(locations:string[]) {
   })():'Unconfigured',
   ...locations.map(id=>googleAuthConfigured()&&calendarKey(id)?probe(async()=>(await googleFetch('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarKey(id)!)+'/events?maxResults=1&fields=kind')).ok):'Unconfigured')
  ]);
- return {database,storage,sheets,whatsapp,'WhatsApp template':templates,...Object.fromEntries(calendars.map((status,i)=>['calendar:'+locations[i],status]))};
+ return {database,storage,sheets,whatsapp,[green?'WhatsApp format':'WhatsApp template']:templates,...Object.fromEntries(calendars.map((status,i)=>['calendar:'+locations[i],status]))};
 }
 
-export async function processJobs(limit=4,scope:'all'|'sheets'='all'){
+export async function processJobs(limit=4,scope:'all'|'sheets'|'cleanup'|'whatsapp'='all'){
  const sheetJobs=sheetsReady()?['sheets']:[];
- const kinds=scope==='sheets'?sheetJobs:['storage',...sheetJobs,...(calendarReady()?['calendar']:[]),...(cloudEnabled()?['whatsapp']:[])];
+ const kinds=scope==='sheets'?sheetJobs:scope==='whatsapp'?(whatsappEnabled()?['whatsapp']:[]):['storage',...sheetJobs,...(calendarReady()?['calendar']:[]),...(scope==='all'&&whatsappEnabled()?['whatsapp']:[])];
  if(!kinds.length)return 0;
  for(let count=0;count<limit;count++){
   const [job]=await rpc<Job[]>('village_claim',{p_kinds:kinds});
@@ -280,6 +346,14 @@ export async function processJobs(limit=4,scope:'all'|'sheets'='all'){
   await rpc('village_finish',{p_kind:job.kind,p_subject:job.subject,p_lease:job.lease_id,p_revision:job.revision,p_error:error,p_terminal:terminal});
  }
  return limit;
+}
+
+/* Sends a waiting ID card without holding up the person who just joined. The scheduler picks up anything this misses. */
+export async function sendCards(wait=0){
+ if(!whatsappEnabled())return;
+ if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+ try{await processJobs(3,'whatsapp');}
+ catch{console.error('Could not start the queued WhatsApp cards.');}
 }
 
 export async function syncSheetsNow(){

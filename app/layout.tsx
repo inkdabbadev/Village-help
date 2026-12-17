@@ -1,15 +1,17 @@
-﻿import type {Metadata} from 'next';
-import '@fontsource/barlow-condensed/latin-700.css';
-import '@fontsource/barlow-condensed/latin-800.css';
-import '@fontsource/barlow-condensed/latin-900.css';
-import '@fontsource/dm-sans/latin-400.css';
-import '@fontsource/dm-sans/latin-500.css';
-import '@fontsource/dm-sans/latin-700.css';
-import '@fontsource/ibm-plex-mono/latin-500.css';
-import '@fontsource-variable/fraunces';
+import type {Metadata} from 'next';
+import '@fontsource/shrikhand/latin-400.css';
+import '@fontsource/shrikhand/latin-ext-400.css';
+import '@fontsource-variable/anek-latin/standard.css';
+import '@fontsource/caveat/latin-500.css';
 import '@fontsource/caveat/latin-700.css';
 import './globals.css';
+import './aftermove.css';
+import './aftermove-stage.css';
 import './village.css';
+import './letter.css';
+import './journey.css';
+import './passport.css';
+import './hq.css';
 import {Masthead,Footer} from '@/components/brand';
 
 export const metadata:Metadata={

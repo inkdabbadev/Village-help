@@ -1,4 +1,4 @@
-﻿import {createClient} from '@supabase/supabase-js';
+import {createClient} from '@supabase/supabase-js';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import type {PGlite} from '@electric-sql/pglite';
@@ -68,6 +68,7 @@ export const localStaff = '3ce51b55-5912-492b-ba59-35e82b76d9e1';
 export async function enableLocalStaff() {
  const db=await localDb();
  await db.query('insert into vh_admins values($1) on conflict do nothing',[localStaff]);
+ await db.query('insert into vh_aftermove_super_admins values($1) on conflict do nothing',[localStaff]);
 }
 
 export async function filePath(id:string):Promise<string|null> {
@@ -104,4 +105,28 @@ export async function remove(path:string) {
  }
  const {error}=await supabase.storage.from(bucket).remove([path]);
  if (error) throw error;
+}
+
+/* Empties a crew member's folder in storage, then drops the matching clean-up jobs.
+   Listing the folder also catches files the database never heard about. */
+export async function removeCrewFiles(id:string,known:string[]) {
+ if (!/^[\da-f-]{36}$/i.test(id)) throw new Error('Invalid crew folder.');
+ if (!supabase) {
+  const {rm}=await import('node:fs/promises');
+  await rm(join(previewPath,'files',id),{recursive:true,force:true});
+  await (await localDb()).query("delete from vh_integration_outbox where kind='storage' and subject=any($1)",[known]);
+  return;
+ }
+ const store=supabase.storage.from(bucket);
+ const found=await Promise.all(['photos','cards'].map(async folder=>{
+  const {data,error}=await store.list(id+'/'+folder,{limit:1000});
+  if (error) throw error;
+  return data.map(file=>id+'/'+folder+'/'+file.name);
+ }));
+ const paths=[...new Set([...known,...found.flat()])];
+ if (!paths.length) return;
+ const {error}=await store.remove(paths);
+ if (error) throw error;
+ const cleared=await supabase.from('vh_integration_outbox').delete().eq('kind','storage').in('subject',paths);
+ if (cleared.error) throw cleared.error;
 }

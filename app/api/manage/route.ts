@@ -1,10 +1,13 @@
 ﻿import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {after} from 'next/server';
 import {getCrew} from '@/lib/crew';
 import {demo,filePath,put,remove,rpc} from '@/lib/db';
+import {sendCards} from '@/lib/providers';
 import {fail,limitedBody,limitedJson,rate,sameOrigin,validToken} from '@/lib/security';
 
+export const maxDuration=60;
 export async function POST(request:Request) {
  const token=request.headers.get('authorization')?.replace(/^Bearer /,'');
  if (!sameOrigin(request) || !validToken(token)) return Response.json({error:'A private crew link is required.'},{status:403});
@@ -30,6 +33,7 @@ export async function POST(request:Request) {
    await put(path,image,'image/jpeg');
    if (!await rpc<boolean>('village_photo_commit',{p_id:crew.id,p_path:path,p_share:data?.get('share')==='1'})) return Response.json({error:'This crew membership is unavailable.'},{status:409});
    if(oldPhoto)await remove(oldPhoto);
+   if(!demo)after(()=>sendCards());
   } else {
    const body=z.object({action:z.enum(['photo','delete','consent']),value:z.boolean().optional()}).safeParse(await limitedJson(request,1600));
    if (!body.success) return Response.json({error:'Choose a valid profile action.'},{status:400});

@@ -28,21 +28,21 @@ async function action(user:string,payload:Record<string,unknown>){return run('se
 before(async()=>{
  for(const file of (await readdir('supabase/migrations')).filter(f=>f.endsWith('.sql')).sort()){
   if(file==='202612120007_prefix_tables.sql')beforeRename=await reserve([flex]);
-  if(file==='202612120008_weekend_hours.sql'){
-   await run("update vh_scheduling_blocks set capacity=2,open=false where location_id='a' and start_at='2026-12-12 09:00+05:30'");
+  if(file==='202612160012_new_dates.sql'){
+   await run("insert into vh_scheduling_blocks(location_id,start_at,capacity,open) values('a','2026-12-18 09:00+05:30',2,false)");
   }
   const sql=await readFile('supabase/migrations/'+file,'utf8');
   if(database instanceof PGlite)await database.exec(sql);else await database.query(sql);
  }
  await run('insert into vh_admins values($1)',[admin]);
  await run("insert into vh_location_captains values($1,'a'),($2,'b')",[captain,foreignCaptain]);
- await run("insert into vh_scheduling_blocks(location_id,start_at) select id,stamp from vh_locations cross join generate_series($1::timestamptz,$2::timestamptz,interval '30 minutes') stamp where not remote",[future(0),future(70)]);
+ await run("insert into vh_scheduling_blocks(location_id,start_at) select id,stamp from vh_locations cross join generate_series($1::timestamptz,$2::timestamptz,interval '30 minutes') stamp where not remote on conflict do nothing",[future(0),future(70)]);
 });
 after(async()=>{if(database instanceof PGlite)await database.close();else await database.end();});
 
 test('all application tables use vh_ and existing reservations survive the rename',async()=>{
  const {rows}=await run("select tablename from pg_tables where schemaname='public'");
- assert.equal(rows.length,23);
+ assert.equal(rows.length,28);
  assert.ok(rows.every(row=>String(row.tablename).startsWith('vh_')));
  const profile=(await run('select village_crew($1) as crew',[beforeRename.key])).rows[0].crew;
  assert.deepEqual(profile,beforeRename.crew);
@@ -57,19 +57,69 @@ test('public progress follows the task completion flag in Moving HQ',async()=>{
  await action(admin,{action:'mission',mission:'08-fuel',completed:false});
 });
 
-test('weekend hours cover each IST day and preserve capacity overrides and Monday hours',async()=>{
+test('Aftermove credits lasting stars, awards streaks, and issues one permanent ticket',async()=>{
+ const {crew,key}=await reserve([flex]);
+ const secondAdmin=randomUUID();
+ await run('insert into vh_admins values($1)',[secondAdmin]);
+ await assert.rejects(run('select village_aftermove_admin($1,$2,$3::jsonb)',[secondAdmin,'publish','{}']),/super-admin access is required/);
+ await run('insert into vh_aftermove_super_admins values($1)',[admin]);
+ const claimed=(await run('select village_aftermove_admin($1,$2,$3::jsonb) as data',[admin,'read','{}'])).rows[0].data;
+ assert.equal(claimed.canConfigure,true);
+ assert.equal(claimed.superAdminConfigured,true);
+ await assert.rejects(run('select village_aftermove_admin($1,$2,$3::jsonb)',[secondAdmin,'publish','{}']),/super-admin access is required/);
+ const defaults=(await run('select threshold,mission_stars,contribution_stars from vh_aftermove_settings')).rows[0];
+ assert.deepEqual(defaults,{threshold:15,mission_stars:3,contribution_stars:3});
+ const dates=['2026-01-01','2026-01-02','2026-01-04','2026-01-07','2026-01-10'];
+ for(const date of dates){
+  await run('select village_aftermove_admin($1,$2,$3::jsonb)',[admin,'contribution',JSON.stringify({
+   member:crew.id,date,label:'Remote packing coordination',request:randomUUID()
+  })]);
+ }
+ let passport=(await run('select village_aftermove_passport($1) as data',[key])).rows[0].data;
+ assert.equal(passport.stars,17);
+ assert.equal(passport.bestStreak,2);
+ assert.equal(passport.remaining,0);
+ assert.equal(passport.ticket.opened,false);
+ await assert.rejects(run("select village_aftermove_participant($1,'rsvp','going')",[key]),/RSVPs open when Bhuvi announces/);
+ passport=(await run("select village_aftermove_participant($1,'open') as data",[key])).rows[0].data;
+ assert.equal(passport.ticket.opened,true);
+ const number=passport.ticket.number;
+ await run('update vh_aftermove_settings set threshold=100');
+ passport=(await run('select village_aftermove_passport($1) as data',[key])).rows[0].data;
+ assert.equal(passport.stars,17);
+ assert.equal(passport.ticket.number,number);
+ assert.equal(passport.ticket.opened,true);
+ await run('select village_aftermove_admin($1,$2,$3::jsonb)',[admin,'invite',JSON.stringify({member:crew.id})]);
+ passport=(await run('select village_aftermove_passport($1) as data',[key])).rows[0].data;
+ assert.equal(passport.ticket.number,number);
+ await run('update vh_aftermove_settings set threshold=15');
+});
+
+test('completed missions award a configurable milestone bonus once',async()=>{
+ await run('update vh_aftermove_settings set milestone_target=2,milestone_stars=4');
+ const {crew,key}=await reserve([flex,slot(first,65)]);
+ await run("update vh_bookings set status='completed' where volunteer_id=$1",[crew.id]);
+ const passport=(await run('select village_aftermove_passport($1) as data',[key])).rows[0].data;
+ assert.equal(passport.missions,2);
+ assert.equal(passport.stars,10);
+ assert.equal((await run("select count(*)::int as total from vh_aftermove_stars where volunteer_id=$1 and source='milestone'",[crew.id])).rows[0].total,1);
+ await run('update vh_aftermove_settings set milestone_target=3,milestone_stars=3');
+});
+
+test('every half hour of 18 to 21 December is open, old dates are gone and capacity overrides survive',async()=>{
  const {rows}=await run(`select l.id,
-  count(*) filter(where local_start::date='2026-12-12' and s.open)::int as saturday,
-  count(*) filter(where local_start::date='2026-12-13' and s.open)::int as sunday,
-  count(*) filter(where local_start::date='2026-12-14' and s.open)::int as monday
+  count(*) filter(where local_start::date='2026-12-18' and s.open)::int as friday,
+  count(*) filter(where local_start::date='2026-12-19' and s.open)::int as saturday,
+  count(*) filter(where local_start::date='2026-12-20' and s.open)::int as sunday,
+  count(*) filter(where local_start::date='2026-12-21' and s.open)::int as monday,
+  count(*) filter(where local_start::date<'2026-12-15')::int as old
   from vh_locations l left join vh_scheduling_blocks s on l.id=s.location_id
   cross join lateral (select s.start_at at time zone 'Asia/Kolkata' as local_start) clock
   group by l.id order by l.id`);
  assert.deepEqual(rows,[
-  ...['a','b','c'].map(id=>({id,saturday:48,sunday:48,monday:22})),
-  {id:'d',saturday:0,sunday:0,monday:0},
+  ...['a','b','c','d'].map(id=>({id,friday:48,saturday:48,sunday:48,monday:48,old:0}))
  ]);
- const restored=(await run("select capacity,open from vh_scheduling_blocks where location_id='a' and start_at='2026-12-12 09:00+05:30'")).rows[0];
+ const restored=(await run("select capacity,open from vh_scheduling_blocks where location_id='a' and start_at='2026-12-18 09:00+05:30'")).rows[0];
  assert.deepEqual(restored,{capacity:2,open:true});
 });
 
@@ -177,6 +227,120 @@ test('private location details stay out of the public catalogue and other desks'
  assert.doesNotMatch(JSON.stringify(wrong),/Private test address|Meet outside|9999999999/);
 });
 
+test('erasing a crew member leaves nothing behind and spares everyone else',async()=>{
+ const keep=(await reserve([flex,slot(second,40)])).crew;
+ const {crew:gone,key}=await reserve([flex,slot(first,42,2)],{enabled:true});
+ const timed=gone.bookings.find(b=>b.start)!,loose=gone.bookings.find(b=>!b.start)!;
+ const photo=gone.id+'/photos/face.jpg',card=gone.id+'/cards/pass-1.png';
+ assert.equal((await run('select village_photo_commit($1,$2,true) as ok',[gone.id,photo])).rows[0].ok,true);
+ await run('insert into vh_crew_cards values($1,$2,$3)',[gone.id,'pass',card]);
+ await action(captain,{action:'check_in',booking:timed.id});
+ await action(captain,{action:'complete',booking:timed.id});
+ await run("update vh_whatsapp_messages set provider_id='wamid.erase' where booking_id=$1",[loose.id]);
+ await run("insert into vh_whatsapp_webhook_events(event_key,provider_id,status) values('erase-event','wamid.erase','sent')");
+ await run("insert into vh_calendar_sync values($1,'desk@group.calendar.google.com','event123',true)",[timed.id]);
+ await run("insert into vh_guestbook(volunteer_id,message,public_consent) values($1,'Hello',true)",[gone.id]);
+ await run("insert into vh_aftermove_tickets(volunteer_id,issued_via,reward) values($1,'manual','Dinner') on conflict do nothing",[gone.id]);
+ await run('insert into vh_aftermove_referrals(referred_id,referrer_id) values($1,$2)',[keep.id,gone.id]);
+ assert.ok(Number((await run('select count(*) n from vh_aftermove_stars where volunteer_id=$1',[gone.id])).rows[0].n)>0);
+
+ await assert.rejects(run('select village_erase_crew($1,$2)',[captain,gone.id]),/admin access/);
+ const result=(await run('select village_erase_crew($1,$2) as r',[admin,gone.id])).rows[0].r;
+ assert.equal(result.number,gone.number);
+ assert.equal(result.bookings,2);
+ assert.deepEqual([...result.files].sort(),[card,photo].sort());
+ assert.equal((await run('select village_crew($1) as crew',[key])).rows[0].crew,null);
+ await assert.rejects(run('select village_erase_crew($1,$2)',[admin,gone.id]),/already been deleted/);
+
+ // Look for their ids in every column of every table, rather than trusting a list of tables.
+ const {rows:columns}=await run("select table_name,column_name from information_schema.columns where table_schema='public'");
+ for(const id of [gone.id,timed.id,loose.id])for(const {table_name:table,column_name:column} of columns){
+  const hits=(await run(`select "${column}"::text as value from "${table}" where "${column}"::text like '%'||$1||'%'`,[id])).rows;
+  // Only the activity log and the pending file removals may still mention the random id.
+  if(table==='vh_audit_logs'||table==='vh_integration_outbox'&&hits.every(row=>[card,photo].includes(String(row.value))))continue;
+  assert.deepEqual(hits,[],table+'.'+column+' still holds '+id);
+ }
+ assert.equal((await run("select count(*)::int n from vh_integration_outbox where kind='calendar' and subject='erase|desk@group.calendar.google.com|event123'")).rows[0].n,1);
+ const spared=(await run('select village_crew(null,$1) as crew',[keep.id])).rows[0].crew;
+ assert.equal(spared.bookings.length,2);
+});
+
+test('joining twice is recognised by number and name, but a shared phone is not',async()=>{
+ const phone='+919990001234',{req}=await reserve([flex],{phone});
+ const joined=async(name:string,number=phone,request:string=randomUUID())=>(await run('select village_already_joined($1,$2,$3) as j',[number,name,request])).rows[0].j;
+ assert.equal(await joined('test  CREW.'),true);
+ assert.equal(await joined('Test'),true);
+ assert.equal(await joined('Someone Else'),false);
+ assert.equal(await joined('Test Crew','+919990009999'),false);
+ assert.equal(await joined('Test Crew',phone,req),false);// The same request retried after a lost connection.
+});
+
+test('Aftermove verifies referrals, classifies draft details, and enforces capacity and one-time entry',async()=>{
+ const hq=async(actor:string,action:string,body:Record<string,unknown>={})=>
+  (await run('select village_aftermove_admin($1,$2,$3::jsonb) as data',[actor,action,JSON.stringify(body)])).rows[0].data;
+ const passport=async(key:string)=>(await run('select village_aftermove_passport($1) as data',[key])).rows[0].data;
+ const inviterPhone='+91999'+phoneSeed++;
+ const {crew:inviter,key:inviterKey}=await reserve([flex],{phone:inviterPhone});
+ const guestKey=randomUUID(),request=randomUUID();
+ const guestPhone='+91999'+phoneSeed++;
+ const guestBody={name:'Referred Crew',phone:guestPhone,designation:'Remote Crew',bookings:[flex]};
+ const join=async(key:string,requestId:string,phone:string)=>(await run(
+  'select village_reserve_with_referral($1,$2,$3,$4,false,false,$5) as crew',
+  [key,requestId,requestId,JSON.stringify({...guestBody,phone}),inviter.number]
+ )).rows[0].crew as Crew;
+ const guest=await join(guestKey,request,guestPhone);
+ assert.equal((await join(guestKey,request,guestPhone)).id,guest.id);
+ const self=await join(randomUUID(),randomUUID(),inviterPhone);
+ const staffId=randomUUID();
+ await run('insert into vh_admins values($1)',[staffId]);
+ await assert.rejects(hq(staffId,'invite',{member:guest.id}),/super-admin access/);
+ await assert.rejects(hq(admin,'verify_referral',{member:guest.id}),/Verify a contribution/);
+ await assert.rejects(hq(admin,'verify_referral',{member:self.id}),/no eligible referral/);
+ const contribution={member:guest.id,date:'2026-01-01',label:'Sorted donated books remotely',request:randomUUID()};
+ await hq(staffId,'contribution',contribution);
+ await hq(staffId,'contribution',contribution);
+ assert.equal((await passport(guestKey)).stars,3);
+ await hq(staffId,'verify_referral',{member:guest.id});
+ await hq(staffId,'verify_referral',{member:guest.id});
+ const referred=await passport(inviterKey);
+ assert.equal(referred.verifiedReferrals,1);
+ assert.equal(referred.stars,2);
+ assert.equal(referred.teasers[0].text,null);
+
+ const settings={threshold:15,missionStars:3,contributionStars:3,referralStars:2,milestoneTarget:3,milestoneStars:3,
+  streakTarget:2,streakStars:2,reward:'Test reward',capacity:1,budget:1200,venue:'Draft venue fixture',startsAt:future(80),
+  teasers:[{at:2,text:'Unlocked teaser fixture'}]};
+ await hq(admin,'settings',settings);
+ assert.equal((await passport(inviterKey)).teasers[0].text,'Unlocked teaser fixture');
+ const desk=await hq(staffId,'read');
+ assert.equal(desk.settings.venue,null);
+ assert.equal(desk.settings.starts_at,null);
+ assert.equal(desk.settings.budget_inr,null);
+ await hq(admin,'invite',{member:inviter.id});
+ await hq(admin,'invite',{member:guest.id});
+ const admission=(await passport(guestKey)).ticket.id;
+ assert.equal((await passport(guestKey)).event,null);
+ await assert.rejects(hq(admin,'publish'),/every active moving mission complete/);
+ await assert.rejects(hq(staffId,'admit',{ticket:admission}),/after the party is announced/);
+ await run('update vh_missions set completed=true');
+ assert.equal((await passport(guestKey)).event,null);
+ await hq(admin,'publish');
+ assert.equal((await passport(guestKey)).event.venue,settings.venue);
+ const rsvp=(key:string)=>run("select village_aftermove_participant($1,'rsvp','going')",[key]);
+ const attempts=await Promise.allSettled([rsvp(guestKey),rsvp(inviterKey)]);
+ assert.equal(attempts.filter(result=>result.status==='fulfilled').length,1);
+ const accepted=(await passport(guestKey)).ticket.rsvp==='going'?guestKey:inviterKey;
+ const waiting=accepted===guestKey?inviterKey:guestKey;
+ assert.equal((await passport(waiting)).event.full,true);
+ await assert.rejects(hq(staffId,'admit',{ticket:(await passport(waiting)).ticket.id}),/no confirmed RSVP/);
+ const ticket=(await passport(accepted)).ticket.id;
+ await hq(staffId,'admit',{ticket});
+ assert.equal((await passport(accepted)).ticket.used,true);
+ await assert.rejects(hq(staffId,'admit',{ticket}),/already been used/);
+ await hq(admin,'settings',{...settings,venue:'Changed draft venue'});
+ assert.equal((await passport(accepted)).event,null);
+});
+
 test('Supabase-shaped roles have separate table and RPC privileges',async t=>{
  const roles=(await run("select count(*)::int as total from pg_roles where rolname in ('anon','authenticated','service_role')")).rows[0].total;
  if(roles!==3){t.skip('Run against the disposable PostgreSQL instance with the Supabase-shaped roles.');return;}
@@ -184,6 +348,11 @@ test('Supabase-shaped roles have separate table and RPC privileges',async t=>{
   has_table_privilege('anon','vh_volunteers','select') as anon_table,
   has_function_privilege('authenticated','village_crew(text,uuid)','execute') as auth_crew,
   has_function_privilege('service_role','village_reserve(text,uuid,text,jsonb,boolean,boolean)','execute') as service_rpc,
-  has_sequence_privilege('service_role','village_crew_number','usage') as service_sequence`);
- assert.deepEqual(rows[0],{anon_table:false,auth_crew:false,service_rpc:true,service_sequence:true});
+  has_sequence_privilege('service_role','village_crew_number','usage') as service_sequence,
+  has_table_privilege('anon','vh_aftermove_tickets','select') as anon_tickets,
+  has_function_privilege('authenticated','village_aftermove_admin(uuid,text,jsonb)','execute') as auth_desk,
+  has_function_privilege('service_role','village_aftermove_admin(uuid,text,jsonb)','execute') as service_desk,
+  has_table_privilege('service_role','vh_aftermove_stars','update') as mutable_stars`);
+ assert.deepEqual(rows[0],{anon_table:false,auth_crew:false,service_rpc:true,service_sequence:true,
+  anon_tickets:false,auth_desk:false,service_desk:true,mutable_stars:false});
 });

@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import jsQR from 'jsqr';
 import {ScanLine} from 'lucide-react';
-export function Scanner({onRead}:{onRead:(value:string)=>void}){
+export function Scanner({onRead,label='Scan a crew pass',cameraError='Camera unavailable. Look up the printed crew number below.'}:{onRead:(value:string)=>void;label?:string;cameraError?:string}){
  const [active,setActive]=useState(false),[wait,setWait]=useState(false),[error,setError]=useState('');
  const node=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),attempt=useRef(0);
  const callback=useRef(onRead);
@@ -15,7 +15,7 @@ export function Scanner({onRead}:{onRead:(value:string)=>void}){
    const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
    if(attempt.current!==key){camera.getTracks().forEach(t=>t.stop());return;}
    stream.current=camera;setActive(true);
-  }catch{if(attempt.current===key)setError('Camera unavailable. Look up the printed crew number below.');}
+  }catch{if(attempt.current===key)setError(cameraError);}
   finally{if(attempt.current===key)setWait(false);}
  }
  useEffect(()=>{
@@ -34,5 +34,5 @@ export function Scanner({onRead}:{onRead:(value:string)=>void}){
   },170);
   return()=>clearInterval(timer);
  },[active]);
- return <div>{!active?<button className="button red-button" disabled={wait} onClick={open}><ScanLine size={19}/> {wait?'Opening camera…':'Scan a crew pass'}</button>:<><div className="viewfinder"><video ref={node} autoPlay muted playsInline/><div className="frame-guide"/></div><button className="button outline" onClick={stop}>Close scanner</button></>}{error&&<p className="error" role="alert">{error}</p>}</div>;
+ return <div>{!active?<button className="button red-button" disabled={wait} onClick={open}><ScanLine size={19}/> {wait?'Opening camera…':label}</button>:<><div className="viewfinder"><video ref={node} autoPlay muted playsInline/><div className="frame-guide"/></div><button className="button outline" onClick={stop}>Close scanner</button></>}{error&&<p className="error" role="alert">{error}</p>}</div>;
 }
